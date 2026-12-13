@@ -111,12 +111,21 @@ wheels = [
 ]
 
 [[package]]
-name = "ed-fleet-client"
-version = "0.1.2"
-source = { git = "https://github.com/mnaatjes/ed-fleet-client.git?tag=v0.1.2#ed3a5f38aa9f5bb5ba0d59a9bb4b8144c3871790" }
+name = "ed-client-core"
+version = "0.1.0"
+source = { git = "https://github.com/mnaatjes/ed-client-core.git?rev=v0.1.0#43eb4d74484f1537a7359b5e7f803b472ed82186" }
 dependencies = [
     { name = "ed-models" },
     { name = "ed-transport" },
+]
+
+[[package]]
+name = "ed-event-client"
+version = "0.1.0"
+source = { git = "https://github.com/mnaatjes/ed-event-client.git?rev=v0.1.0#21393c1fa310cf89c7f8571a632a60e4d6705c54" }
+dependencies = [
+    { name = "ed-client-core" },
+    { name = "ed-models" },
 ]
 
 [[package]]
@@ -124,7 +133,8 @@ name = "ed-integration-smoke"
 version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "ed-fleet-client" },
+    { name = "ed-client-core" },
+    { name = "ed-event-client" },
     { name = "ed-models" },
     { name = "ed-resolver" },
     { name = "ed-schema" },
@@ -148,12 +158,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ed-fleet-client", git = "https://github.com/mnaatjes/ed-fleet-client.git?tag=v0.1.2" },
+    { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?rev=v0.1.0" },
+    { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?rev=v0.1.0" },
     { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?rev=v0.2.1" },
     { name = "ed-resolver", git = "https://github.com/mnaatjes/ed-resolver.git?tag=v0.2.0" },
     { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0" },
-    { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v0.10.0" },
-    { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?branch=main" },
+    { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v1.0.7" },
+    { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.0" },
     { name = "ed-ui-cli", git = "https://github.com/mnaatjes/ed-ui.git?subdirectory=python%2Fed_ui_cli&tag=v0.3.0" },
     { name = "ed-ui-core", git = "https://github.com/mnaatjes/ed-ui.git?subdirectory=python%2Fed_ui_core&tag=v0.3.0" },
     { name = "ed-ui-tk", git = "https://github.com/mnaatjes/ed-ui.git?subdirectory=python%2Fed_ui_tk&tag=v0.3.0" },
@@ -190,13 +201,13 @@ source = { git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0#74b2d9a51
 
 [[package]]
 name = "ed-telemetry"
-version = "0.10.0"
-source = { git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v0.10.0#370f3da1c2d94c1859fdb3b08d036dfc9da48b15" }
+version = "1.0.7"
+source = { git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v1.0.7#0a79ba8e96c29dc1820aafda819301f3314ad29e" }
 
 [[package]]
 name = "ed-transport"
-version = "0.1.0"
-source = { git = "https://github.com/mnaatjes/ed-transport.git?branch=main#f0b04765fd5c2d4f175954be2a5875ffda5794da" }
+version = "0.2.0"
+source = { git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.0#2e2c504ae98150262bf602305c3aa84a48703256" }
 dependencies = [
     { name = "httpx" },
 ]
