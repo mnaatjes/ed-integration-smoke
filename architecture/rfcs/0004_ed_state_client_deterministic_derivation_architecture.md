@@ -49,12 +49,13 @@ flowchart TD
         M["ed-models (vX.Y.Z)"]
     end
 
-    subgraph PIPELINE["Build-Time Derivation Pipeline (scripts/pipeline/ — Dev Only)"]
-        P1["1. Version Validator\n(pyproject.toml == installed ed-models)"]
+    subgraph PIPELINE["Build-Time Derivation Package (tools/ed-state-derivation/ — Dev-Only CLI)"]
+        P0["CLI Entrypoint: uv run ed-state-derive build | check | status"]
+        P1["1. Version Validator\n(root pyproject.toml == installed ed-models)"]
         P2["2. Pre-Generation Static Analysis\n(AST / dataclass field & type reflection)"]
         P3["3. Rule & Fidelity Resolver\n(Primary/fallback ranking + mutex groups)"]
         P4["4. Artifact Synthesizer\n(Sorted JSON, Markdown, optional _generated/ tables)"]
-        P1 --> P2 --> P3 --> P4
+        P0 --> P1 --> P2 --> P3 --> P4
     end
 
     subgraph ARTIFACTS["Committed Derived Artifacts (Read-Only, Never Hand-Edited)"]
@@ -70,7 +71,7 @@ flowchart TD
     end
 
     subgraph VERIFY["CI & Release Gates (tests/architecture/)"]
-        T1["Pipeline --check Drift Gate"]
+        T1["uv run ed-state-derive check"]
         T2["Mutex & Coverage Invariant Tests"]
         T3["MyPy Strict + Ruff + Import-Linter"]
     end
@@ -84,17 +85,28 @@ flowchart TD
     R2 --> T2
 ```
 
-### 3.1 Directory Topology Inside `ed-state-client`
+### 3.1 Adopted Directory Topology — Option B (`tools/ed-state-derivation/` UV Workspace Dev-Package)
+
+To guarantee that the derivation pipeline is **self-contained and operated exclusively through a formal CLI commandset** (`ed-state-derive`) — without leaking dev tooling or CLI entrypoints into the published `ed-state-client` wheel — `ed-state-client` adopts **Topology B** (see [Note 0015 Section 5.5](../notes/0015_build_time_derivation_pipelines_invariants.md#55-example-topology-b--uv-workspace-dev-package-tools-recommended)):
 
 | Path | Role | Shipped in Wheel? | Editable by Hand? |
 | :--- | :--- | :---: | :---: |
-| `pyproject.toml` | Pins exact `ed-models` dependency version. | Yes (metadata) | Yes |
-| `scripts/pipeline/` | Build-time derivation pipeline stages & CLI runner. | **No** | Yes |
-| `architecture/reference/data/` | Machine-readable derived JSON graph (version-stamped). | **No** | **No** (generated) |
+| `pyproject.toml` | Pins exact `ed-models` version and declares `[tool.uv.workspace]` member `tools/ed-state-derivation`. | Yes (metadata) | Yes |
+| `tools/ed-state-derivation/` | Self-contained dev-only package owning `[project.scripts]` (`ed-state-derive`), AST analyzers, and SQLite corpus readers. | **No** | Yes |
+| `.local/data/` | Gitignored local working directory for optional empirical SQLite databases (e.g., `corpus_cache.db`). | **No** | N/A (local data) |
+| `architecture/reference/data/` | Machine-readable derived JSON graph (version-stamped, diffable). | **No** | **No** (generated) |
 | `docs/reference/` | Human-readable property & mutex reference tables. | **No** | **No** (generated) |
 | `src/ed_state_client/_generated/` | Optional compact runtime lookup tables (e.g., mutex groups). | Yes | **No** (generated) |
 | `src/ed_state_client/core/` | Hand-written pure reducers, state models, and state engine. | Yes | Yes |
 | `tests/architecture/` | Automated drift, version-lock, coverage, and mutex tests. | **No** | Yes |
+
+### 3.2 Formal CLI Commandset (`ed-state-derive`)
+
+Internal pipeline modules are never executed ad-hoc. All developer and CI interactions go through the formal dev-only CLI registered by `tools/ed-state-derivation/pyproject.toml`:
+
+- `uv run ed-state-derive build [--corpus-db .local/data/corpus_cache.db]` — Runs version validation, static analysis, rule/fidelity resolution, and writes deterministic derived artifacts on a non-`main` branch.
+- `uv run ed-state-derive check` — Read-only CI drift gate; re-runs derivation in memory/tempdir and exits non-zero if committed artifacts differ by even one byte or if `ed-models` versions mismatch.
+- `uv run ed-state-derive status` — Prints pinned vs. installed `ed-models` version, artifact freshness, and unmapped property counts.
 
 ---
 
@@ -104,9 +116,9 @@ flowchart TD
 
 1. **Local Generation (Non-`main` Branch Only):**
    - Triggered by a developer on a dedicated branch (e.g., `chore/sync-ed-models-v0.2.2` or `feat/add-carrier-reducers`) whenever `ed-models` is upgraded or derivation rules change.
-   - Developer runs the pipeline CLI to regenerate artifacts, inspects `git diff`, updates any affected reducers, and commits everything together in a PR.
+   - Developer runs `uv run ed-state-derive build`, inspects `git diff`, updates any affected reducers, and commits everything together in a PR.
 2. **CI Drift Verification (Every PR & `main`, Read-Only):**
-   - CI runs the pipeline in `--check` mode (no file writes, no auto-commits).
+   - CI runs `uv run ed-state-derive check` (no file writes, no auto-commits).
    - If the freshly derived output differs from the committed artifacts by even one byte, CI fails immediately.
    - CI also runs `tests/architecture/`, `pytest`, `mypy --strict`, `ruff`, and `lint-imports`.
 
@@ -114,8 +126,9 @@ flowchart TD
 
 - **Rule 1 — Never Auto-Commit on `main`:** Derived state rules affect runtime behavior and must always be human-reviewed via PR.
 - **Rule 2 — 100% Determinism:** Same `ed-models` version and rule inputs must always yield byte-for-byte identical output (sorted keys, no timestamps).
-- **Rule 3 — No Runtime Imports from `scripts/pipeline/`:** Enforced by `import-linter` so build tooling can never leak into runtime execution.
-- **Rule 4 — Empirical Feedback Loop via `ed-integration-smoke`:** Static derivation guarantees *structural* correctness; live harvested data from `ed-smoke-session` (`raw_corpus_harvester` + `event_client_harvester`) validates *behavioral* accuracy during real gameplay and feeds future fidelity refinements.
+- **Rule 3 — Zero Runtime Coupling (`src/` never imports `ed_state_derivation`):** Enforced by `import-linter` and package isolation so build tooling can never leak into the shipped `ed-state-client` wheel.
+- **Rule 4 — Formal CLI Only (No Ad-Hoc Stage Execution):** All pipeline execution occurs through `uv run ed-state-derive <subcommand>`, ensuring version validation and ordering invariants are never bypassed.
+- **Rule 5 — Empirical Feedback Loop via `ed-integration-smoke`:** Static derivation guarantees *structural* correctness; live harvested data from `ed-smoke-session` (`raw_corpus_harvester` + `event_client_harvester`) validates *behavioral* accuracy during real gameplay and feeds future fidelity refinements.
 
 ---
 
@@ -123,7 +136,7 @@ flowchart TD
 
 `ed-fleet-client` already proved a working prototype of this exact pattern (see `ed-fleet-client` ADR 0005 and SDD 0006, `scripts/pipeline/`). When extracting and formalizing `ed-state-client` as a standalone package in the fleet:
 
-1. The derivation pipeline moves cleanly into `ed-state-client`'s `scripts/pipeline/`.
+1. The derivation pipeline is promoted from loose `scripts/pipeline/` into the self-contained UV workspace dev-package `tools/ed-state-derivation/` with the formal `ed-state-derive` CLI.
 2. Mutual-exclusivity (state mutex) definitions are promoted to first-class derived/verified invariants alongside the property-to-event fidelity matrix.
 3. `ed-integration-smoke` provides the empirical replay corpus (`corpus_cache.db` + `diagnostics.db`) to verify `ed-state-client` reducers against real recorded sessions.
 
