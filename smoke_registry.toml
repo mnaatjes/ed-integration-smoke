@@ -1,0 +1,16 @@
+[defaults]
+base_url = "http://michael-desktop:8080"
+log_dir = ".local/logs"
+db_dir = ".local/db"
+strict_version = true
+
+[[workers]]
+name = "test_worker"
+module = "ed_smoke_harness.workers.test_worker"
+enabled = true
+profiles = ["verify", "default"]
+args = [
+    "--base-url", "{base_url}",
+    "--db-path", "{db_dir}/diagnostics.db",
+]
+restart_on_failure = true
