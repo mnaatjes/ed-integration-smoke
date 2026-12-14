@@ -40,6 +40,35 @@ We will implement **`ed_smoke_harness`** as a first-class installable package un
 5. **Business-Logic-Independent Proof (`TestWorker`) & 3-Layer Compliance Gate:**
    - The initial implementation ships a single domain-independent worker (`ed_smoke_harness.workers.test_worker`) to validate preflight, supervision, `DiagnosticsStore` CRUD, and signal teardown end-to-end before any `ed-*` domain workers are added.
    - `tests/test_worker_compliance.py` enforces Layer 1 (AST ban on direct `sqlite3`, `input()`, and TTY frameworks in `workers/`), Layer 2 (`smoke_registry.toml` module namespace and template legality), and Layer 3 (`DiagnosticsStore` pragmas and `python -m <worker> --help` non-blocking contract).
+6. **Operator CLI Surface (`ed-smoke-session`):**
+   - Registered in `pyproject.toml` under `[project.scripts]` as `ed-smoke-session = "ed_smoke_harness.cli:main"` (also runnable via `uv run python -m ed_smoke_harness`).
+   - Exposes four subcommands delegating directly to `preflight.py`, `registry.py`, `supervisor.py`, and `store.py`:
+     - `start [--registry PATH] [--base-url URL] [--profile NAME] [--only NAME ...] [--skip-preflight] [--no-mirror]`: Runs read-only preflight, then supervises enabled workers in the foreground until `Ctrl+C`.
+     - `check [--registry PATH] [--base-url URL] [--json]`: Runs the read-only HTTP health and version parity check only (exits `0` on pass, `1` on fail) without spawning workers.
+     - `list [--registry PATH] [--profile NAME]`: Validates `smoke_registry.toml` and prints registered workers, modules, profiles, and enabled state.
+     - `db {status,anomalies,prune} [--db-path .local/db/diagnostics.db]`: Inspects session/anomaly counts, queries recorded anomalies (`--category`, `--version`, `--limit`), or prunes sessions (`--days`, `--version`, `--force`) via `DiagnosticsStore`.
+
+### Example CLI Invocations
+
+```bash
+# 1. Verify target host health & version parity before launching Elite Dangerous
+uv run ed-smoke-session check --base-url http://michael-desktop:8080
+
+# 2. List all validated workers registered in smoke_registry.toml
+uv run ed-smoke-session list
+
+# 3. Run preflight gate and supervise all enabled default-profile workers (Ctrl+C to stop cleanly)
+uv run ed-smoke-session start --base-url http://michael-desktop:8080
+
+# 4. Run a single named worker quietly (logs to .local/logs/ only) or offline for local harness testing
+uv run ed-smoke-session start --only test_worker --no-mirror
+uv run ed-smoke-session start --only test_worker --skip-preflight
+
+# 5. Inspect diagnostics DB status, anomalies, or prune old sessions
+uv run ed-smoke-session db status
+uv run ed-smoke-session db anomalies --limit 20
+uv run ed-smoke-session db prune --days 14 --force
+```
 
 ## Consequences
 

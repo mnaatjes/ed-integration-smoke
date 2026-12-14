@@ -324,22 +324,43 @@ python -m ed_smoke_harness.workers.test_worker \
 
 ---
 
-### 3.6 `cli.py` — `ed-smoke-session` Entrypoint
+### 3.6 `cli.py` & `__main__.py` — `ed-smoke-session` Entrypoint
+
+Exposed via `[project.scripts] ed-smoke-session = "ed_smoke_harness.cli:main"` and `src/ed_smoke_harness/__main__.py` (`python -m ed_smoke_harness`):
 
 ```text
-uv run ed-smoke-session \
-    [--registry smoke_registry.toml] \
-    [--base-url http://michael-desktop:8080] \
-    [--profile default] \
-    [--only test_worker] \
-    [--skip-preflight] \
-    [--no-mirror]
+uv run ed-smoke-session <subcommand> [options]
+
+Subcommands:
+  start      Run read-only preflight gate and supervise enabled workers in foreground
+             [--registry smoke_registry.toml]
+             [--base-url http://michael-desktop:8080]
+             [--profile default]
+             [--only WORKER [WORKER ...]]
+             [--skip-preflight]
+             [--no-mirror]
+
+  check      Run read-only HTTP health + version parity check only (exit 0/1)
+             [--registry smoke_registry.toml]
+             [--base-url http://michael-desktop:8080]
+             [--json]
+
+  list       Validate smoke_registry.toml and display registered workers
+             [--registry smoke_registry.toml]
+             [--profile NAME]
+
+  db         Inspect or maintain .local/db/diagnostics.db via DiagnosticsStore
+    status     [--db-path .local/db/diagnostics.db] [--json]
+    anomalies  [--db-path .local/db/diagnostics.db] [--category CAT] [--version VER] [--limit 20] [--json]
+    prune      [--db-path .local/db/diagnostics.db] [--days N] [--version VER] [--force]
 ```
 
-1. Loads and validates `smoke_registry.toml`.
-2. Resolves `expected_version` from `pyproject.toml` and executes `run_preflight()` (unless `--skip-preflight` is explicitly passed for offline testing).
-3. On preflight failure, prints a structured failure summary and exits `1` without spawning any workers.
-4. On preflight pass, prints active host/version banner and runs `Supervisor.run(...)`, exiting `0` on clean `Ctrl+C` teardown.
+#### Subcommand Execution Rules
+
+1. **`start`:** Loads and validates `smoke_registry.toml`, resolves `expected_version` from `pyproject.toml`, runs `run_preflight()` (unless `--skip-preflight` is passed), fails fast with exit code `1` on preflight failure, and otherwise runs `Supervisor.run(...)` exiting `0` on clean `Ctrl+C` teardown.
+2. **`check`:** Loads `base_url` default from `smoke_registry.toml` (overridden by `--base-url`), runs `run_preflight()`, prints human-readable or `--json` diagnostics, and exits `0` (pass) or `1` (fail).
+3. **`list`:** Loads and validates `smoke_registry.toml`, optionally filters by `--profile`, and prints a table of worker names, modules, profiles, and enabled states.
+4. **`db`:** Opens `DiagnosticsStore(args.db_path)` and delegates to `get_summary()` (for `db status`), `query_anomalies()` (for `db anomalies`), or `prune_sessions()` (for `db prune`, prompting `[y/N]` unless `--force` is passed).
 
 ---
 
@@ -347,6 +368,6 @@ uv run ed-smoke-session \
 
 | Test Suite | Coverage |
 | :--- | :--- |
-| `tests/test_session_runner.py` | Preflight pass/unreachable/unhealthy/version-mismatch (mocked HTTP server); `pyproject.toml` version extraction; `smoke_registry.toml` loading, profile filtering, and invalid placeholder/module rejection; `Supervisor` spawning `TestWorker`, capturing logs, and clean `SIGTERM` teardown within `< 5s`. |
-| `tests/test_diagnostics_store.py` | `DiagnosticsStore` WAL/FK/busy_timeout/`user_version` pragmas; full CRUD round-trip (`open_session`, `record_event_count`, `record_anomaly`, `query_anomalies`, `get_last_cursor`, `close_session`, `prune_sessions` by version and age); cascade deletes; concurrent writer safety. |
+| `tests/test_session_runner.py` | Preflight pass/unreachable/unhealthy/version-mismatch (mocked HTTP server); `pyproject.toml` version extraction; `smoke_registry.toml` loading, profile filtering, and invalid placeholder/module rejection; CLI subcommand dispatch (`start`, `check`, `list`, `db`); `Supervisor` spawning `TestWorker`, capturing logs, and clean `SIGTERM` teardown within `< 5s`. |
+| `tests/test_diagnostics_store.py` | `DiagnosticsStore` WAL/FK/busy_timeout/`user_version` pragmas; full CRUD round-trip (`open_session`, `record_event_count`, `record_anomaly`, `query_anomalies`, `get_last_cursor`, `get_summary`, `close_session`, `prune_sessions` by version and age); cascade deletes; concurrent writer safety. |
 | `tests/test_worker_compliance.py` | **Layer 1 (AST):** Every module in `src/ed_smoke_harness/workers/` bans `sqlite3`, `input()`, `textual`, `curses`, `rich.live`, and imports `DiagnosticsStore` when accepting `--db-path`. **Layer 2 (Registry):** Every `smoke_registry.toml` worker resolves inside `ed_smoke_harness.workers.*`, is importable, and uses only allowed placeholders. **Layer 3 (Contract):** Every registered worker exits `0` on `python -m <module> --help` with `stdin=DEVNULL`. |
