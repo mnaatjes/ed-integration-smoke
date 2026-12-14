@@ -51,7 +51,7 @@ flowchart TD
     end
 
     Dev -. "Separate Terminal (After Preflight Passes)" .-> Interactive["Interactive CLI / UI\n(scripts/tail_events.py, apps/*)"]
-    Audit --> DiagDB[(".local/diagnostics.db\n(Hydration Metrics & Anomalies)")]
+    Audit --> DiagDB[(".local/db/diagnostics.db\n(Hydration Metrics & Anomalies)")]
     Supervise -- "SIGINT / SIGTERM" --> Teardown["Graceful Child Shutdown + Summary Report"]
 ```
 
@@ -115,6 +115,7 @@ Diagnostic workers are declared in a version-controlled TOML manifest at the rep
 [defaults]
 base_url = "http://michael-desktop:8080"
 log_dir = ".local/logs"
+db_dir = ".local/db"
 strict_version = true
 
 [[workers]]
@@ -124,7 +125,7 @@ profiles = ["live", "audit", "default"]
 command = [
     "uv", "run", "python", "scripts/workers/hydration_auditor.py",
     "--base-url", "{base_url}",
-    "--db-path", ".local/diagnostics.db",
+    "--db-path", "{db_dir}/diagnostics.db",
 ]
 restart_on_failure = true
 ```
@@ -132,7 +133,7 @@ restart_on_failure = true
 Key properties:
 
 - **Profile Filtering:** Operators can launch everything (`--profile default`) or targeted subsets (`--profile audit`, `--only hydration_auditor`).
-- **Template Interpolation:** `{base_url}`, `{api_key}`, and `{log_dir}` are safely substituted into argv lists (never `shell=True`).
+- **Template Interpolation:** `{base_url}`, `{api_key}`, `{log_dir}`, and `{db_dir}` are safely substituted into argv lists (never `shell=True`).
 - **Isolated Logging:** Each child worker streams to `.local/logs/<name>_<timestamp>.log` and optionally mirrors prefixed lines (`[hydration_auditor]`) to the supervisor terminal.
 
 ### 4.5 Foreground Process Supervisor Lifecycle
@@ -152,35 +153,102 @@ To capture client-side `ed-event-client` / `ed-client-core` behavior without dup
 - **Cursor Pull Mode (`sync_audit`):** Incrementally queries `GET /api/v1/events/query?since_id=<cursor>&producer_version=<ver>` from `ed-telemetry`, runs each frame through `ed-client-core` hydration, and records outcomes.
 - **Live Tap Mode (`live_audit`):** Connects via `ed-event-client` SSE stream during active play sessions to exercise the full transport + deduplicator + bus pipeline in real time.
 
-Proposed compact SQLite schema (`.local/diagnostics.db`, gitignored under `.local/`):
+### 4.7 Diagnostics Storage Topology, Common Access Interface, and Provenance Metadata Standard
+
+All runtime SQLite databases created by `ed-integration-smoke` workers follow a single storage, access, and metadata standard so multiple workers, offline analysis scripts, and future `ed-state-client` validators interoperate cleanly.
+
+#### A. Storage Directory Topology (`.local/db/`)
+
+All runtime databases live strictly under gitignored `.local/db/` (never under tracked `data/` or `architecture/`):
+
+```text
+.local/
+├── db/
+│   ├── diagnostics.db       # Shared consumer diagnostics store (sessions, event counts, anomalies)
+│   └── corpus_cache.db      # (Optional/Future) Local raw event cache pulled via since_id for offline replay
+├── logs/                    # Per-worker line-oriented logs (<worker>_<YYYYMMDD_HHMMSS>.log)
+└── session_handoff_*.md     # Local operator/agent hydration notes
+```
+
+#### B. Common Database Access Interface (`scripts/workers/_diagnostics_store.py`)
+
+Workers and offline query scripts must **never** open ad-hoc `sqlite3.connect()` handles with inconsistent schemas or pragmas. All reads and writes go through a shared `DiagnosticsStore` repository class (`scripts/workers/_diagnostics_store.py`) that enforces:
+
+1. **Mandatory SQLite Pragmas on Every Connection:**
+   - `PRAGMA journal_mode=WAL;` (enables concurrent readers while workers write)
+   - `PRAGMA synchronous=NORMAL;`
+   - `PRAGMA foreign_keys=ON;`
+   - `PRAGMA busy_timeout=5000;` (prevents lock contention when multiple supervised workers write concurrently)
+2. **Idempotent Schema Migration via `PRAGMA user_version`:** Automatically initializes and forward-migrates tables on startup without manual SQL steps.
+3. **Standardized Method Surface:**
+   - `open_session(session_uuid, worker_name, target_url, versions, host_meta) -> int`
+   - `close_session(session_id, exit_status, last_cursor_id=None) -> None`
+   - `record_event_count(session_id, event_type, topic, delta=1) -> None`
+   - `record_anomaly(session_id, category, detail, raw_payload_json=None, raw_hash=None, source_event_id=None) -> int`
+   - `get_last_cursor(target_url, worker_name) -> int | None`
+   - `query_anomalies(session_id=None, category=None, ed_telemetry_version=None, limit=100) -> list[dict[str, Any]]`
+
+#### C. Common Storage & Provenance Metadata Patterns
+
+1. **Full Ecosystem Version Matrix (Every Session):** Because hydration bugs can arise from any layer in the stack, every `audit_sessions` row stamps the **entire `ed-*` version vector** captured at startup (remote `/api/v1/health` for `ed-telemetry`, `importlib.metadata.version(...)` for installed client packages, and short git SHA for `ed-integration-smoke`):
+   - `ed_telemetry_version` (indexed column)
+   - `ed_models_version`
+   - `ed_transport_version`
+   - `ed_client_core_version`
+   - `ed_event_client_version`
+   - `ed_state_client_version` *(nullable until installed)*
+   - `smoke_git_sha` (e.g., `5b2b7ce` or `5b2b7ce-dirty`)
+2. **Cross-Artifact Correlation & Temporal Standards:**
+   - `session_uuid` (UUIDv4) links rows in `diagnostics.db` directly to corresponding `.local/logs/<worker>_<timestamp>.log` files.
+   - All timestamps are stored as **UTC ISO-8601 strings** with explicit `+00:00` offset (`datetime.now(UTC).isoformat()`).
+3. **Compact Summaries + Raw Payloads for Anomalies Only:**
+   - Normal hydrated traffic is aggregated into `hydrated_event_counts` (zero payload duplication against `ed-telemetry`'s `telemetry.db`).
+   - Full `raw_payload_json` + SHA-256 `raw_hash` + upstream `source_event_id` are stored **only** in `diagnostic_anomalies` for reproducible regression tests.
 
 ```sql
 CREATE TABLE IF NOT EXISTS audit_sessions (
     session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_uuid TEXT NOT NULL UNIQUE,
+    worker_name TEXT NOT NULL,
     started_at TEXT NOT NULL,
     ended_at TEXT,
+    exit_status TEXT DEFAULT 'running',      -- 'running' | 'clean' | 'error'
     target_url TEXT NOT NULL,
-    telemetry_version TEXT NOT NULL,
-    event_client_version TEXT NOT NULL,
+    ed_telemetry_version TEXT NOT NULL,
+    ed_models_version TEXT,
+    ed_transport_version TEXT,
+    ed_client_core_version TEXT,
+    ed_event_client_version TEXT,
+    ed_state_client_version TEXT,
+    smoke_git_sha TEXT,
     last_cursor_id INTEGER
 );
+
+CREATE INDEX IF NOT EXISTS idx_sessions_telemetry_ver ON audit_sessions(ed_telemetry_version);
 
 CREATE TABLE IF NOT EXISTS hydrated_event_counts (
     session_id INTEGER NOT NULL,
     event_type TEXT NOT NULL,
     topic TEXT NOT NULL,
     count INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (session_id, event_type, topic)
+    PRIMARY KEY (session_id, event_type, topic),
+    FOREIGN KEY (session_id) REFERENCES audit_sessions(session_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL,
     observed_at TEXT NOT NULL,
-    category TEXT NOT NULL,      -- 'hydration_error' | 'unknown_event' | 'control_audit' | 'stream_reconnect'
+    category TEXT NOT NULL,                  -- 'hydration_error' | 'unknown_event' | 'control_audit' | 'stream_reconnect'
+    source_event_id TEXT,
+    raw_hash TEXT,
     detail TEXT NOT NULL,
-    raw_payload_json TEXT        -- stored ONLY for anomalous/failing frames
+    raw_payload_json TEXT,                   -- stored ONLY for anomalous/failing frames
+    FOREIGN KEY (session_id) REFERENCES audit_sessions(session_id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_anomalies_session ON diagnostic_anomalies(session_id);
+CREATE INDEX IF NOT EXISTS idx_anomalies_category ON diagnostic_anomalies(category);
 ```
 
 ---
@@ -201,11 +269,11 @@ CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
    - Bump `ed-telemetry` pin in `ed-integration-smoke/pyproject.toml` to `v1.1.0`.
    - Create `scripts/workers/` directory, `smoke_registry.toml`, and `scripts/run_session.py` with read-only HTTP health + version preflight, path-boundary enforcement, and foreground process supervision.
    - Add unit tests (`tests/test_session_runner.py`) covering preflight pass/fail/version-mismatch, registry legality validation, and clean child teardown.
-2. **Phase 2 — Consumer Diagnostics Auditor:**
-   - Add `scripts/workers/hydration_auditor.py` writing session summaries, `ed-models` counts, and anomaly payloads to `.local/diagnostics.db`.
-   - Register it in `smoke_registry.toml` under `["live", "audit", "default"]`.
+2. **Phase 2 — Common Store & Consumer Diagnostics Auditor:**
+   - Implement `scripts/workers/_diagnostics_store.py` (`DiagnosticsStore`) with WAL/FK/busy-timeout pragmas, full `ed-*` version vector stamping, and `PRAGMA user_version` migrations writing to `.local/db/diagnostics.db`.
+   - Add `scripts/workers/hydration_auditor.py` using `DiagnosticsStore` and register it in `smoke_registry.toml` under `["live", "audit", "default"]`.
 3. **Phase 3 — Future `ed-state-client` Registration:**
-   - Register `ed-state-client` invariant/reducer validation workers under `scripts/workers/` in `smoke_registry.toml` with zero changes to `scripts/run_session.py`.
+   - Register `ed-state-client` invariant/reducer validation workers under `scripts/workers/` in `smoke_registry.toml` (sharing `DiagnosticsStore`) with zero changes to `scripts/run_session.py`.
 
 ---
 
