@@ -3,7 +3,7 @@ title: "ADR 0022: Declarative Smoke Harness (`src/ed_smoke_harness/`), Read-Only
 tags: ["architecture", "adr", "ed-integration-smoke", "ed-smoke-harness", "sqlite", "testing"]
 created_at: "2026-12-14"
 last_updated_at: "2026-12-14"
-status: "draft"
+status: "accepted"
 ---
 
 # ADR 0022: Declarative Smoke Harness (`src/ed_smoke_harness/`), Read-Only Preflight Gate, and DiagnosticsStore
