@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ed_smoke_harness.preflight import run_preflight
+from ed_smoke_harness.reporter import WorkerReporter
 from ed_smoke_harness.store import DiagnosticsStore, collect_ecosystem_versions
 
 
@@ -66,10 +67,11 @@ def _resolve_telemetry_version(base_url: str, explicit_version: str | None) -> s
 def main(argv: Sequence[str] | None = None) -> int:
     """Run TestWorker lifecycle until SIGINT/SIGTERM or --max-ticks."""
     args = _build_parser().parse_args(argv)
+    reporter = WorkerReporter("test_worker")
     stop_event = threading.Event()
 
     def _handle_signal(signum: int, _frame: object) -> None:
-        print(f"Received signal {signum}; initiating clean shutdown.", flush=True)
+        reporter.info("signal_received", signum=signum)
         stop_event.set()
 
     signal.signal(signal.SIGINT, _handle_signal)
@@ -87,10 +89,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_url=args.base_url,
             versions=versions,
         )
-        print(
-            f"TestWorker started (session_id={session_id}, uuid={session_uuid}, "
-            f"ed_telemetry={telemetry_ver})",
-            flush=True,
+        reporter.info(
+            "started",
+            session_id=session_id,
+            uuid=session_uuid[:8],
+            ed_telemetry=telemetry_ver,
         )
 
         exit_status = "clean"
@@ -114,12 +117,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                         source_event_id=f"synthetic_{ticks}",
                     )
                     verified = store.query_anomalies(session_id=session_id, limit=5)
-                    print(
-                        f"Synthetic anomaly verified (count={len(verified)}, hash={raw_hash})",
-                        flush=True,
+                    reporter.warn(
+                        "anomaly_recorded",
+                        category="synthetic_test",
+                        verified=len(verified),
+                        raw_hash=raw_hash,
                     )
 
-                print(f"Heartbeat tick={ticks} session_id={session_id}", flush=True)
+                reporter.info("heartbeat", session_id=session_id, ticks=ticks)
 
                 if args.max_ticks > 0 and ticks >= args.max_ticks:
                     break
@@ -127,7 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 stop_event.wait(timeout=max(0.05, args.interval))
         except Exception as exc:  # pragma: no cover - defensive cleanup path
             exit_status = "error"
-            print(f"TestWorker error: {exc}", flush=True)
+            reporter.error("worker_failed", error=str(exc))
             raise
         finally:
             store.close_session(
@@ -135,10 +140,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 exit_status=exit_status,
                 last_cursor_id=ticks,
             )
-            print(
-                f"TestWorker closed cleanly (session_id={session_id}, ticks={ticks}, "
-                f"status={exit_status})",
-                flush=True,
+            reporter.info(
+                "stopped",
+                session_id=session_id,
+                ticks=ticks,
+                status=exit_status,
             )
 
     return 0

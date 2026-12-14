@@ -20,7 +20,7 @@ def _iter_worker_files() -> list[Path]:
 
 
 def test_layer1_ast_isolation_for_all_workers() -> None:
-    """Layer 1: Ban direct sqlite3, input(), and interactive TTY libs; require DiagnosticsStore."""
+    """Layer 1: Ban sqlite3, input(), print(), TTY libs; require DiagnosticsStore & Reporter."""
     worker_files = _iter_worker_files()
     assert worker_files, f"Expected at least one worker under {WORKERS_DIR}"
 
@@ -28,21 +28,19 @@ def test_layer1_ast_isolation_for_all_workers() -> None:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
 
-        imported_modules: set[str] = set()
         imports_diagnostics_store = False
+        imports_worker_reporter = False
 
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    imported_modules.add(alias.name)
                     assert top not in FORBIDDEN_IMPORTS, (
                         f"{path}: forbidden direct import {alias.name!r}"
                     )
             elif isinstance(node, ast.ImportFrom):
                 mod = node.module or ""
                 top = mod.split(".")[0]
-                imported_modules.add(mod)
                 assert top not in FORBIDDEN_IMPORTS, (
                     f"{path}: forbidden direct import from {mod!r}"
                 )
@@ -53,10 +51,21 @@ def test_layer1_ast_isolation_for_all_workers() -> None:
                     a.name == "DiagnosticsStore" for a in node.names
                 ):
                     imports_diagnostics_store = True
+                if mod == "ed_smoke_harness.reporter" and any(
+                    a.name == "WorkerReporter" for a in node.names
+                ):
+                    imports_worker_reporter = True
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name) and node.func.id == "input":
                     raise AssertionError(f"{path}: forbidden interactive input() call in worker")
+                if isinstance(node.func, ast.Name) and node.func.id == "print":
+                    raise AssertionError(
+                        f"{path}: forbidden bare print() call; use WorkerReporter instead"
+                    )
 
+        assert imports_worker_reporter, (
+            f"{path}: must import WorkerReporter from ed_smoke_harness.reporter"
+        )
         if "--db-path" in source:
             assert imports_diagnostics_store, (
                 f"{path}: declares --db-path but does not import DiagnosticsStore "

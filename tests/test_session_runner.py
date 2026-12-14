@@ -177,7 +177,7 @@ def test_supervisor_runs_test_worker_and_shuts_down_cleanly(tmp_path: Path) -> N
         assert len(summaries) == 1
         assert summaries[0].exit_code == 0
         assert summaries[0].log_path.exists()
-        assert "[test_worker] TestWorker started" in buf.getvalue()
+        assert "INFO [test_worker] started" in buf.getvalue()
 
     asyncio.run(_run())
 

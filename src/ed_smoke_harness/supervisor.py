@@ -110,6 +110,7 @@ class ForegroundSupervisor:
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.STDOUT,
+                    start_new_session=True,
                 )
                 stream_task = asyncio.create_task(
                     self._pump_output(spec.name, proc.stdout, log_fh)
@@ -175,6 +176,7 @@ class ForegroundSupervisor:
     ) -> None:
         if stream is None:
             return
+        tag = f"[{worker_name}]"
         while True:
             raw_line = await stream.readline()
             if not raw_line:
@@ -182,4 +184,7 @@ class ForegroundSupervisor:
             text = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
             log_fh.write(f"{text}\n")
             if self._mirror_logs:
-                self._emit(f"[{worker_name}] {text}")
+                if tag in text:
+                    self._emit(text)
+                else:
+                    self._emit(f"{tag} {text}")
