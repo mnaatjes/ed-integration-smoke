@@ -89,76 +89,140 @@ Every concrete pipeline adopting this blueprint **must** satisfy all seven invar
 
 ---
 
-## 5. Canonical Directory Topology
+## 5. Canonical Directory Topology (Single & Multi-Pipeline)
 
-To provide a first-class, self-contained CLI without leaking dev tooling into the published library wheel, every repository implementing this blueprint uses a **UV Workspace Dev-Package under `tools/`**:
+To provide first-class, self-contained CLIs without leaking dev tooling into the published library wheel, every repository implementing this blueprint uses **UV Workspace Dev-Packages under `tools/`**.
+
+### 5.1 Single-Pipeline vs. Multi-Pipeline Option
+
+A repository may host **one** derivation package (`tools/<pipeline-pkg>/`) or **multiple sibling derivation packages** (`tools/*`) declared via `[tool.uv.workspace] members = ["tools/*"]`. In both cases, every pipeline shares the exact same repository-wide input, storage, output, and verification locations defined in Section 6:
 
 ```text
 <repository-root>/
-├── pyproject.toml                       # Root runtime package + [tool.uv.workspace] members = ["tools/<pipeline-pkg>"]
+├── pyproject.toml                       # Root runtime package + [tool.uv.workspace] members = ["tools/*"]
 ├── src/
 │   └── <runtime_pkg>/                   # Shipped runtime wheel (ZERO imports from tools/)
 │       ├── _generated/                  # Optional, tiny, read-only derived lookup tables (never hand-edited)
 │       └── core/                        # Hand-written domain logic consuming or verified against artifacts
-├── tools/
-│   └── <pipeline-pkg>/                  # Self-contained dev-only package (never published to PyPI)
-│       ├── pyproject.toml               # Registers `[project.scripts]` -> `<tool-cli>` & isolated dev deps
-│       ├── rules/                       # Human-authored, versioned declarative rule specs (*.toml / *.yaml)
-│       └── src/
-│           └── <pipeline_pkg>/
-│               ├── cli.py               # Stage 0: Formal CLI (`build`, `check`, `status`)
-│               ├── gate.py              # Stage 1: Input & Version Validator
-│               ├── extractors/          # Stage 2: Pure read-only AST / snapshot / SQLite extractors
-│               ├── resolvers/           # Stage 3: Rule evaluation, scoring, ranking, invariant checks
-│               ├── synthesizer.py       # Stage 4: Pure deterministic byte emitter & `check` diff engine
-│               └── storage/             # Optional read-only adapters for local `.local/data/` DBs
+├── tools/                               # Multi-pipeline dev-only workspace (never published to PyPI)
+│   ├── <pipeline-a>/                    # e.g. ed-corpus-miner (registers `<cli-a>`)
+│   │   ├── pyproject.toml
+│   │   ├── rules/                       # Human-authored, versioned declarative rule specs (*.toml)
+│   │   └── src/<pipeline_a>/            # cli.py, gate.py, extractors/, resolvers/, synthesizer.py
+│   └── <pipeline-b>/                    # e.g. ed-state-derivation (registers `<cli-b>`)
+│       ├── pyproject.toml
+│       ├── rules/                       # Human-authored, versioned declarative rule specs (*.toml)
+│       └── src/<pipeline_b>/
+│           ├── cli.py                   # Stage 0: Formal CLI (`build`, `check`, `status`)
+│           ├── gate.py                  # Stage 1: Input & Version Validator
+│           ├── extractors/              # Stage 2: Pure read-only AST / snapshot / SQLite extractors
+│           ├── resolvers/               # Stage 3: Rule evaluation, scoring, ranking, invariant checks
+│           ├── synthesizer.py           # Stage 4: Pure deterministic byte emitter & `check` diff engine
+│           └── storage/                 # Read-only adapters for local `.local/data/` DBs
 ├── architecture/
 │   └── reference/
-│       └── data/                        # Committed, version-stamped, diffable JSON artifacts
+│       └── data/                        # Common machine-readable JSON output root (committed)
+│           ├── <pipeline_a>/            # Per-pipeline canonical JSON outputs & snapshots
+│           └── <pipeline_b>/
 ├── docs/
-│   └── reference/                       # Committed human-readable Markdown reference tables
+│   └── reference/
+│       └── derived/                     # Common human-readable Markdown output root (committed)
+│           ├── <pipeline_a>_*.md
+│           └── <pipeline_b>_*.md
 ├── tests/
 │   ├── fixtures/                        # Small, deterministic plain-text test fixtures for offline CI
 │   └── architecture/                    # Automated drift, version-lock, & invariant verification tests
-└── .local/                              # Gitignored! Mutable local SQLite DBs, raw corpora, & scratch logs
+└── .local/                              # Gitignored! Common local working data store
     └── data/
+        ├── inputs/                      # Read-only external SQLite DBs (e.g., harvested corpus_cache.db)
+        └── cache/                       # Per-pipeline disposable scratch caches (<pipeline_name>.db)
 ```
 
 ---
 
-## 6. Data Storage Practices (Three-Tier Isolation)
+## 6. Standardized Repo-Wide Conventions (Predictable Coherence)
+
+To guarantee that every pipeline inside a repository (such as `ed-state-client`) behaves identically and predictably, all RFC 0005 pipelines **must** conform to the following five common contracts.
+
+### 6.1 Common Selection of Valid Input Data
+
+A compliant pipeline may read **only** from these four approved input classes:
+
+1. **Pinned Upstream Packages / Schemas:** Installed read-only in `.venv` and version-locked against root `pyproject.toml`.
+2. **Versioned Declarative Rule Specs:** Human-authored `.toml` (preferred) or `.yaml` files inside `tools/<pipeline-pkg>/rules/`.
+3. **Frozen Upstream Derivation Artifacts:** Canonical JSON files emitted by another pipeline under `architecture/reference/data/<upstream_pipeline>/`.
+4. **Explicit Local SQLite Databases (Periodic Local `build` Only):** Local `.db` files under `.local/data/inputs/` passed via an explicit CLI flag (`--input-db`). **Never** required by CI `check` mode.
+
+**Strictly Forbidden Inputs:** Live network/HTTP calls, wall-clock timestamps (`datetime.now()`), unseeded randomness, or unpinned host filesystem paths outside the repository.
+
+### 6.2 Common Data Store Practices (Three-Tier Isolation)
 
 Mutable operational data and version-controlled derived knowledge must never occupy the same directory:
 
-| Storage Tier | Location | Committed to Git? | Format | Purpose |
+| Storage Tier | Common Location | Committed to Git? | Access Mode & Format | Purpose |
 | :--- | :--- | :---: | :--- | :--- |
-| **Tier 1: Mutable Local Working Data** | `.local/data/` | **No** (gitignored) | Binary SQLite (`.db`), raw logs | Large harvested corpora or temporary local analysis databases used as explicit `--input` sources during periodic local runs. |
-| **Tier 2: Frozen Derived Artifacts & Snapshots** | `architecture/reference/data/` & `docs/reference/` | **Yes** (read-only) | Sorted plain-text JSON & Markdown | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, documentation, or downstream derivation pipelines. |
-| **Tier 3: Shipped Runtime Lookup Tables (Optional)** | `src/<runtime_pkg>/_generated/` | **Yes** (read-only) | Minimal typed Python constants | Tiny, zero-dependency constant tables imported by runtime code when runtime enforcement is needed. |
+| **Tier 1: Common Local Data Store** | `.local/data/inputs/` & `.local/data/cache/` | **No** (gitignored) | Inputs opened read-only (`file:<path>?mode=ro`); disposable caches as `<pipeline_name>.db`. | Holds large harvested SQLite corpora and optional local working caches without risking mutation of source DBs or bloating Git. |
+| **Tier 2: Common Frozen Artifacts** | `architecture/reference/data/<pipeline_name>/` & `docs/reference/derived/` | **Yes** (read-only) | Canonical sorted JSON & Markdown. | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, docs, or downstream pipelines. |
+| **Tier 3: Shipped Runtime Tables (Optional)** | `src/<runtime_pkg>/_generated/` | **Yes** (read-only) | Minimal typed Python constants. | Tiny, zero-dependency constant tables imported by runtime code when runtime enforcement is needed. |
 
-**Hard Rule:** Never commit binary `.db` files or mutable scratch caches into `scripts/`, `tools/`, `src/`, or `architecture/`. If a pipeline mines a local SQLite database, it emits a compact, deterministic **Tier 2 JSON snapshot** that downstream pipelines and CI consume offline.
+### 6.3 Common Machine-Readable Output Location & Format
+
+- **Location:** `architecture/reference/data/<pipeline_name>/<artifact>.json`
+- **Format:** UTF-8 JSON, 2-space indentation, canonically sorted keys (`sort_keys=True`), trailing newline, zero wall-clock timestamps or random IDs.
+- **Standard Envelope Schema:** Every emitted JSON artifact wraps its domain data in the same top-level provenance envelope so tests and downstream pipelines can inspect any artifact uniformly:
+
+```json
+{
+  "schema_version": "1.0",
+  "pipeline_name": "<pipeline_name>",
+  "upstream_versions": {
+    "ed-models": "0.2.1"
+  },
+  "input_fingerprints": {
+    "rules/mutex_specs.toml": "sha256:..."
+  },
+  "payload": {}
+}
+```
+
+### 6.4 Common Markdown Output Location & Format
+
+- **Location:** `docs/reference/derived/<artifact>.md`
+- **Format:** Standard Markdown tables with canonically sorted rows, YAML frontmatter pinned to deterministic release metadata (never `datetime.now()`), and a mandatory top-of-file banner:
+
+```markdown
+<!-- GENERATED BY `uv run <tool-cli> build` — DO NOT EDIT BY HAND -->
+```
+
+### 6.5 Common Human-Verification Gate (HITL Review Protocol)
+
+When a pipeline discovers **new candidates, unmapped properties, or rule contradictions** (such as an empirical corpus contradicting a declared mutex rule):
+
+1. **Never Auto-Mutate Curated Rules:** Pipelines must **never** silently edit `tools/<pipeline-pkg>/rules/*.toml`.
+2. **Emit a Deterministic Review Section / Report:** Surface all unmapped items, candidate discoveries, and rule conflicts in a dedicated, sorted review summary (console output and/or `docs/reference/derived/<pipeline>_review.md`).
+3. **PR-Gated Approval:** On a non-`main` branch, a human reviews the diff, deliberately updates `rules/*.toml` or reducers if needed, re-runs `uv run <tool-cli> build`, and confirms `uv run <tool-cli> check` passes before merging to `main`.
 
 ---
 
 ## 7. Chaining Multiple Derivation Pipelines
 
-When a domain problem requires **multiple distinct derivation pipelines** (for example, an *Empirical Mining Pipeline* producing timing/co-occurrence statistics, and a *Final Synthesis Pipeline* combining those statistics with static schemas and curated rules), pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts**:
+When a repository or ecosystem runs **multiple sibling derivation pipelines** under `tools/*` (for example, an *Empirical Mining Pipeline* producing timing/co-occurrence statistics, and a *Final Synthesis Pipeline* combining those statistics with static schemas and curated rules), pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts** in `architecture/reference/data/<pipeline_name>/`:
 
 ```mermaid
 flowchart LR
-    DB[".local/data/\n(Mutable Raw Corpus DB)"] -->|"Periodic Local Run"| P1["Pipeline A:\nEmpirical Miner\n(uv run <miner-cli> build)"]
-    P1 -->|"Emits Frozen Snapshot"| F1["architecture/reference/data/\nempirical_profile.json\n(Committed, Versioned)"]
+    DB[".local/data/inputs/\n(Read-Only Raw Corpus DB)"] -->|"Periodic Local Run"| P1["Pipeline A:\nEmpirical Miner\n(uv run <miner-cli> build)"]
+    P1 -->|"Emits Frozen Snapshot"| F1["architecture/reference/data/<miner>/\nempirical_profile.json\n(Committed, Versioned)"]
     F1 -->|"Frozen Read-Only Input"| P2["Pipeline B:\nBuild-Time Synthesizer\n(uv run <synth-cli> build | check)"]
     UP["Pinned Upstream Schema"] --> P2
     RU["Curated Rule Specs\n(tools/.../rules/*.toml)"] --> P2
-    P2 -->|"Deterministic Output"| F2["Final Derived Artifacts\n& Contract Tests"]
+    P2 -->|"Deterministic Output"| F2["architecture/reference/data/<synth>/\n& docs/reference/derived/"]
 ```
 
 This decoupling guarantees that:
 
-- **Pipeline A** can run periodically against gigabytes of local `.local/data/*.db` without ever requiring those databases in CI.
+- **Pipeline A** can run periodically against gigabytes of local `.local/data/inputs/*.db` without ever requiring those databases in CI.
 - **Pipeline B** remains 100% offline, fast, and deterministic in CI because it only reads frozen, versioned inputs.
-- **Human review** sits explicitly between empirical discovery and curated domain rules.
+- **Human verification (Section 6.5)** sits explicitly between empirical discovery and curated domain rules.
 
 ---
 
@@ -166,10 +230,12 @@ This decoupling guarantees that:
 
 Any future RFC or ADR proposing a concrete derivation pipeline must declare compliance with RFC 0005 by specifying:
 
-1. **Package & CLI Name:** Exact `tools/<pipeline-pkg>/` path and `<tool-cli>` subcommands (`build`, `check`, `status`).
-2. **Stage 1–4 Mapping:** Concrete inputs, IRs, resolution rules, and synthesized outputs for each stage.
-3. **Tier 1–3 Storage Map:** Exact paths for any gitignored `.local/data/` inputs, committed JSON/Markdown artifacts, and optional `_generated/` modules.
-4. **CI Gate Command:** The exact read-only `uv run <tool-cli> check` command wired into CI and `tests/architecture/`.
+1. **Workspace Package & CLI Name:** Exact `tools/<pipeline-pkg>/` path and `<tool-cli>` subcommands (`build`, `check`, `status`).
+2. **Valid Input Manifest:** Which of the 4 approved input classes (Section 6.1) the pipeline consumes.
+3. **Stage 1–4 Mapping:** Concrete inputs, IRs, resolution rules, and synthesized outputs for each stage.
+4. **Standard Output & Storage Paths:** Exact paths under `architecture/reference/data/<pipeline_name>/`, `docs/reference/derived/`, optional `src/<runtime_pkg>/_generated/`, and `.local/data/`.
+5. **Human-Verification Trigger:** What discoveries/contradictions surface to the Section 6.5 HITL review gate.
+6. **CI Gate Command:** The exact read-only `uv run <tool-cli> check` command wired into CI and `tests/architecture/`.
 
 ---
 
