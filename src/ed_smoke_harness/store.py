@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-SCHEMA_USER_VERSION = 1
+SCHEMA_USER_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +145,38 @@ class DiagnosticsStore:
                     ON diagnostic_anomalies(category);
                 """
             )
+            self._conn.execute("PRAGMA user_version = 1;")
+            self._conn.commit()
+            current_ver = 1
+
+        if current_ver < 2:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS hydrated_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    source_endpoint TEXT NOT NULL,
+                    hydrated_class TEXT NOT NULL,
+                    event_name TEXT,
+                    is_generic_fallback INTEGER NOT NULL DEFAULT 0,
+                    event_timestamp TEXT,
+                    received_at TEXT NOT NULL,
+                    latency_ms REAL,
+                    field_count INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (session_id)
+                        REFERENCES audit_sessions(session_id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_obs_session
+                    ON hydrated_observations(session_id);
+                CREATE INDEX IF NOT EXISTS idx_obs_class
+                    ON hydrated_observations(hydrated_class);
+                CREATE INDEX IF NOT EXISTS idx_obs_event_name
+                    ON hydrated_observations(event_name);
+                CREATE INDEX IF NOT EXISTS idx_obs_fallback
+                    ON hydrated_observations(is_generic_fallback);
+                """
+            )
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION};")
             self._conn.commit()
 
@@ -246,6 +278,44 @@ class DiagnosticsStore:
         self._conn.commit()
         return int(cur.lastrowid or 0)
 
+    def record_observation(
+        self,
+        session_id: int,
+        source_endpoint: str,
+        hydrated_class: str,
+        event_name: str | None = None,
+        is_generic_fallback: bool = False,
+        event_timestamp: str | None = None,
+        received_at: str | None = None,
+        latency_ms: float | None = None,
+        field_count: int = 0,
+    ) -> int:
+        """Persist a compact hydrated observation row for raw-vs-client reconciliation."""
+        obs_received = received_at or datetime.now(UTC).isoformat()
+        cur = self._conn.execute(
+            """
+            INSERT INTO hydrated_observations (
+                session_id, source_endpoint, hydrated_class, event_name,
+                is_generic_fallback, event_timestamp, received_at,
+                latency_ms, field_count
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                source_endpoint,
+                hydrated_class,
+                event_name,
+                1 if is_generic_fallback else 0,
+                event_timestamp,
+                obs_received,
+                latency_ms,
+                field_count,
+            ),
+        )
+        self._conn.commit()
+        return int(cur.lastrowid or 0)
+
     # ------------------------------------------------------------------ Read
     def get_last_cursor(self, target_url: str, worker_name: str) -> int | None:
         """Return the highest non-null last_cursor_id recorded for (target_url, worker_name)."""
@@ -260,6 +330,36 @@ class DiagnosticsStore:
             (target_url, worker_name),
         ).fetchone()
         return int(row["last_cursor_id"]) if row is not None else None
+
+    def query_observations(
+        self,
+        session_id: int | None = None,
+        hydrated_class: str | None = None,
+        generic_fallback_only: bool = False,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Query hydrated observation rows with optional session, class, and fallback filters."""
+        clauses: list[str] = []
+        params: list[object] = []
+
+        if session_id is not None:
+            clauses.append("session_id = ?")
+            params.append(session_id)
+        if hydrated_class is not None:
+            clauses.append("hydrated_class = ?")
+            params.append(hydrated_class)
+        if generic_fallback_only:
+            clauses.append("is_generic_fallback = 1")
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            "SELECT id, session_id, source_endpoint, hydrated_class, event_name, "
+            "is_generic_fallback, event_timestamp, received_at, latency_ms, field_count "
+            f"FROM hydrated_observations {where_sql} ORDER BY id DESC LIMIT ?"
+        )
+        params.append(limit if limit > 0 else 100)
+        rows = self._conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
 
     def query_anomalies(
         self,
@@ -301,6 +401,9 @@ class DiagnosticsStore:
         counts_row = self._conn.execute(
             "SELECT COALESCE(SUM(count), 0) AS total FROM hydrated_event_counts"
         ).fetchone()
+        obs_row = self._conn.execute(
+            "SELECT COUNT(*) AS total FROM hydrated_observations"
+        ).fetchone()
         anomalies_row = self._conn.execute(
             "SELECT COUNT(*) AS total FROM diagnostic_anomalies"
         ).fetchone()
@@ -320,6 +423,7 @@ class DiagnosticsStore:
             "file_size_bytes": file_size,
             "total_sessions": int(sessions_row["total"]) if sessions_row else 0,
             "total_event_counts": int(counts_row["total"]) if counts_row else 0,
+            "total_observations": int(obs_row["total"]) if obs_row else 0,
             "total_anomalies": int(anomalies_row["total"]) if anomalies_row else 0,
             "latest_telemetry_version": (
                 str(latest_row["ed_telemetry_version"]) if latest_row else None

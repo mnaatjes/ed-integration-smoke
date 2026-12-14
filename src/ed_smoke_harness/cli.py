@@ -207,6 +207,7 @@ def _cmd_db(args: argparse.Namespace) -> int:
                 print(f"  File Size:        {kb:.2f} KB ({summary['file_size_bytes']:,} bytes)")
                 print(f"  Total Sessions:   {summary['total_sessions']:,}")
                 print(f"  Total Counts:     {summary['total_event_counts']:,}")
+                print(f"  Total Obs:        {summary['total_observations']:,}")
                 print(f"  Total Anomalies:  {summary['total_anomalies']:,}")
                 print(f"  Latest Telemetry: {summary['latest_telemetry_version'] or 'N/A'}")
             return 0
