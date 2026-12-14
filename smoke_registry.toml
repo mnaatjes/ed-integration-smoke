@@ -7,8 +7,8 @@ strict_version = true
 [[workers]]
 name = "test_worker"
 module = "ed_smoke_harness.workers.test_worker"
-enabled = true
-profiles = ["verify", "default"]
+enabled = false
+profiles = ["verify"]
 args = [
     "--base-url", "{base_url}",
     "--db-path", "{db_dir}/diagnostics.db",

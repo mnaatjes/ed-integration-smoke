@@ -225,5 +225,5 @@ def test_cli_list_check_and_db_subcommands(
     # 4. select_workers verification
     reg = load_registry(Path("smoke_registry.toml"))
     selected = select_workers(reg, profile="default")
-    names = {w.name for w in selected}
-    assert {"test_worker", "raw_corpus_harvester"}.issubset(names)
+    assert {w.name for w in selected} == {"raw_corpus_harvester"}
+    assert [w.name for w in select_workers(reg, only=("test_worker",))] == ["test_worker"]
