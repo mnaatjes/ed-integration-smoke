@@ -61,10 +61,14 @@ We will implement **`CorpusStore`** and **`raw_corpus_harvester`** inside `src/e
      - Sleeps interruptibly for `--poll-interval` when caught up (`len(batch) < batch_limit`).
    - Logs operational metrics strictly via `WorkerReporter("raw_corpus_harvester")` (`started`, `synced`, `poll_error`, `signal_received`, `stopped`) and records per-topic counts, cursor progress, and HTTP/JSON errors in `DiagnosticsStore`.
    - Traps `SIGINT`/`SIGTERM`, commits cleanly, closes both stores, and exits `0` within `5.0s`.
-3. **Registry & Compliance Integration:**
-   - Register `raw_corpus_harvester` in `smoke_registry.toml` under `profiles = ["harvest", "default"]`.
+3. **Canonical `{telemetry_version}` Propagation (`registry.py` & `cli.py`):**
+   - Add `"telemetry_version"` to `ALLOWED_PLACEHOLDERS` in `src/ed_smoke_harness/registry.py`.
+   - Populate `"telemetry_version"` in the supervisor interpolation context inside `src/ed_smoke_harness/cli.py` using `preflight.observed_version` (or `resolve_expected_telemetry_version(args.pyproject)` when `--skip-preflight` is active).
+   - Pass `"--telemetry-version", "{telemetry_version}"` in `smoke_registry.toml` so workers (`test_worker`, `raw_corpus_harvester`, and all future workers) receive the canonical verified `ed-telemetry` version directly without redundant `/api/v1/health` HTTP probes.
+4. **Registry & Compliance Integration:**
+   - Register `raw_corpus_harvester` in `smoke_registry.toml` under `profiles = ["harvest", "default"]` with `--base-url "{base_url}"`, `--db-path "{db_dir}/diagnostics.db"`, `--corpus-db-path "{db_dir}/corpus_cache.db"`, and `--telemetry-version "{telemetry_version}"`.
    - Extend Layer 1 of `tests/test_worker_compliance.py` so any worker declaring `--corpus-db-path` must import `CorpusStore` from `ed_smoke_harness.corpus_store` (zero direct `sqlite3` imports).
-   - Add `tests/test_corpus_store.py` and `tests/test_raw_corpus_harvester.py` (using a mock HTTP `/api/v1/events/query` server) verifying cursor resumption, idempotent deduplication, pagination drain, error anomaly recording, and clean teardown.
+   - Add `tests/test_corpus_store.py` and `tests/test_raw_corpus_harvester.py` (using a mock HTTP `/api/v1/events/query` server) verifying cursor resumption, `source_endpoint` and `producer_version` stamping, idempotent deduplication, pagination drain, error anomaly recording, and clean teardown.
 
 ## Consequences
 
