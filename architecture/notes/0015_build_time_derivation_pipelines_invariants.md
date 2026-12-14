@@ -65,7 +65,102 @@ flowchart LR
 
 ---
 
-## 5. Related Documents
+## 5. Directory Topology & Storage Placement (Best Practices)
+
+When a derivation pipeline grows beyond a single script to include **domain logic, AST analyzers, fidelity scorers, and SQLite/corpus data access**, where those files live matters for typing, packaging, and Git hygiene.
+
+### 5.1 Why `scripts/lib/` Is Avoided
+
+Naming a folder `scripts/lib/` is a common habit from legacy shell repositories, but it is discouraged in typed Python projects:
+
+- **Vague junk-drawer naming:** `lib` communicates nothing about ownership or purpose, encouraging unrelated utilities to pile up in one folder.
+- **Import ambiguity:** Relative or bare `from lib import ...` statements confuse `mypy`, IDEs, and `pytest` unless `sys.path` is hacked.
+- **No packaging boundary:** Hard to isolate dev-only dependencies from the runtime package.
+
+### 5.2 Three Recognized Strategies
+
+| Strategy | Best Fit When... | Pros | Trade-Offs |
+| :--- | :--- | :--- | :--- |
+| **A. Named Pipeline Subpackage (`scripts/pipeline/` or `tools/derivation/`)** | Small-to-medium pipeline using only stdlib + existing dev deps (e.g., `ed-models`, `sqlite3`). | Simple, zero extra `pyproject.toml` boilerplate, matches existing `ed-fleet-client` convention. | Shares the root repo's dev dependency group. |
+| **B. UV Workspace Dev-Package (`tools/ed_state_derivation/`)** | Large pipeline with heavy analyzers, its own SQLite CRUD layer, CLI commands, or extra dev deps (e.g., `duckdb`, `rich`). | Clean PEP 8 imports (`from ed_state_derivation...`), zero `sys.path` hacks, 100% isolated from the shipped `ed-state-client` wheel. | Slightly more initial setup (one extra `pyproject.toml` inside `tools/`). |
+| **C. Flat `scripts/lib/`** | Quick throwaway scripts only. | Fast to create. | Poor `mypy` resolution, ambiguous imports, blurs boundaries. **Not recommended.** |
+
+### 5.3 Where Database & Corpus Data Goes
+
+**Never store mutable `.db` files inside `scripts/`, `tools/`, or `src/`.** Separate code from data cleanly:
+
+1. **Local Working Databases (`.local/data/` — gitignored):**
+   - Large or mutable SQLite databases (e.g., harvested `corpus_cache.db` copied from `ed-integration-smoke` or local analysis caches) live under `.local/data/` and are **never committed to Git**.
+2. **Versioned Golden Snapshots (`architecture/reference/data/` or `tests/fixtures/`):**
+   - Small, deterministic, **plain-text JSON** summaries (e.g., `empirical_cadence_snapshot.json`, `property_event_matrix.v0.2.1.json`) that CI needs for offline `--check` runs are committed in Git so every change is diffable in PRs.
+
+### 5.4 Example Topology A — Named Subpackage (`scripts/pipeline/`)
+
+Best when the pipeline is lightweight and stays within the repo's standard dev dependencies:
+
+```text
+ed-state-client/
+├── pyproject.toml                       # Pins ed-models; wheel builds ONLY src/ed_state_client/
+├── src/
+│   └── ed_state_client/                 # Shipped runtime library (zero imports from scripts/)
+│       ├── _generated/                  # Optional read-only derived lookup tables (e.g., mutex_groups.py)
+│       └── core/                        # Hand-written pure reducers & state engine
+├── scripts/
+│   ├── derive_state_matrix.py           # Thin CLI entrypoint (calls scripts.pipeline.runner)
+│   └── pipeline/                        # Named, domain-specific package (NOT scripts/lib/)
+│       ├── __init__.py
+│       ├── version_validator.py         # Gate: pyproject.toml == installed ed-models
+│       ├── analyzers/
+│       │   ├── schema_inspector.py      # Static AST / dataclass reflection
+│       │   └── mutex_analyzer.py        # Mutual-exclusivity group verification
+│       ├── storage/
+│       │   └── corpus_reader.py         # Read-only SQLite reader for optional local corpus DB
+│       ├── scorer.py                    # Deterministic fidelity & priority ranking
+│       └── synthesizer.py               # Emits sorted JSON, Markdown, and optional _generated/ files
+├── architecture/
+│   └── reference/
+│       └── data/
+│           └── property_event_matrix.json   # Committed, version-stamped, diffable JSON artifact
+├── docs/
+│   └── reference/
+│       └── canonical_property_map.md        # Committed human-readable reference table
+├── tests/
+│   ├── fixtures/                        # Tiny deterministic JSON fixtures for offline CI
+│   └── architecture/
+│       └── test_derivation_invariants.py    # Drift check (--check), version lock, & mutex tests
+└── .local/                              # Gitignored! Local scratch SQLite DBs & logs
+    └── data/
+        └── corpus_cache.db              # Optional local empirical DB (never committed)
+```
+
+### 5.5 Example Topology B — UV Workspace Dev-Package (`tools/`)
+
+Recommended if the derivation pipeline grows into a full analyzer + SQLite store + CLI toolset:
+
+```text
+ed-state-client/
+├── pyproject.toml                       # [tool.uv.workspace] members = ["tools/ed-state-derivation"]
+├── src/
+│   └── ed_state_client/                 # Shipped runtime wheel (100% isolated from tools/)
+├── tools/
+│   └── ed-state-derivation/             # Installable dev-only package (never published to PyPI)
+│       ├── pyproject.toml               # Owns CLI script `ed-state-derive` & analyzer deps
+│       └── src/
+│           └── ed_state_derivation/
+│               ├── cli.py               # `uv run ed-state-derive [--check] [--corpus-db ...]`
+│               ├── analyzers/           # AST inspector, mutex validator
+│               ├── storage/             # SQLite corpus adapter (reads .local/data/*.db)
+│               └── synthesizer.py       # Deterministic artifact emitter
+├── architecture/reference/data/         # Committed JSON artifacts
+├── docs/reference/                      # Committed Markdown tables
+└── .local/data/                         # Gitignored local SQLite databases
+```
+
+**Recommendation for `ed-state-client`:** Start with **Topology A (`scripts/pipeline/`)** while the pipeline uses only the Python standard library (`ast`, `sqlite3`, `json`). Promote to **Topology B (`tools/ed-state-derivation/`)** if the pipeline later requires third-party analytical libraries or reusable CLI subcommands.
+
+---
+
+## 6. Related Documents
 
 - [Note 0014: Schema-Driven Development](0014_schema_driven_development_invariants.md)
 - [Note 0016: Pre-Generation & Static Analysis](0016_pre_generation_and_static_analysis_invariants.md)
