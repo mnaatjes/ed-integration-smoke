@@ -191,6 +191,7 @@ Internal pipeline modules are never executed ad-hoc. All developer and CI intera
 
 ## 7. Related Documents
 
+- [RFC 0005: Canonical Deterministic Derivation Pipeline Architecture (Ur-Blueprint)](0005_canonical_deterministic_derivation_pipeline_blueprint.md)
 - [Note 0014: Schema-Driven Development](../notes/0014_schema_driven_development_invariants.md)
 - [Note 0015: Build-Time Derivation Pipelines](../notes/0015_build_time_derivation_pipelines_invariants.md)
 - [Note 0016: Pre-Generation & Static Analysis](../notes/0016_pre_generation_and_static_analysis_invariants.md)
