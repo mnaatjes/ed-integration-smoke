@@ -26,7 +26,7 @@ This RFC proposes a **Declarative Test-Session Runner** (`scripts/run_session.py
 
 1. **Libraries Stay Pure:** `ed-transport`, `ed-client-core`, `ed-event-client`, and future `ed-state-client` must remain storage-free, daemon-free reusable libraries. All cross-package orchestration and diagnostics live in `ed-integration-smoke`.
 2. **Single Source of Raw Truth:** `ed-telemetry`'s WAL-mode SQLite database (`telemetry.db`, now stamped with `producer_version`) remains the authoritative raw flight recorder on the game host. Consumer diagnostics tools record **processing outcomes and anomalies**, not blind full-payload duplicates.
-3. **Fail-Fast Preflight Over Implicit Remote Mutation:** By default, the runner verifies remote host health and version parity over HTTP (`GET /api/v1/health`) with zero SSH dependency. If the remote host is unreachable or outdated, the runner halts and prints the exact copy-paste remediation command. Optional SSH remediation (`--ssh-remediate`) may be added only as an explicit opt-in flag.
+3. **Strictly Read-Only Fail-Fast Preflight:** The runner never executes remote commands, mutates, or overrides `ed-telemetry` on the target host. Instead, it performs a read-only HTTP preflight check against the supplied target host (defaulting to `michael-desktop` on port `8080` / LAN IP `192.168.1.214:8080`) via `GET /api/v1/health` and fails fast with a non-zero exit code if the host is unreachable, unhealthy, or running a mismatched version.
 4. **Foreground Process Supervision:** Registered diagnostic scripts run as managed child processes of a single foreground runner (the `foreman` / `docker compose up` pattern). A single `Ctrl+C` (`SIGINT`/`SIGTERM`) cleanly terminates all children, flushes SQLite connections, and prints a session summary—eliminating orphaned background daemons.
 
 ---
@@ -38,10 +38,10 @@ flowchart TD
     Dev["Operator on prd-mgr-01"] --> Runner["scripts/run_session.py"]
     Reg["smoke_registry.toml"] --> Runner
 
-    subgraph Preflight ["Phase 1: Remote Preflight Gate (HTTP)"]
+    subgraph Preflight ["Phase 1: Read-Only HTTP Preflight Gate"]
         Runner --> Health["GET /api/v1/health"]
-        Health --> VerCheck{"version >= expected\n& db.ok & journal_dir"}
-        VerCheck -- "Fail / Outdated" --> Halt["Fail-Fast + Print Upgrade/Start Command"]
+        Health --> VerCheck{"version == expected\n& db.ok & journal_dir"}
+        VerCheck -- "Fail / Outdated" --> Halt["Fail-Fast (Exit Non-Zero + Diagnostic Report)"]
         VerCheck -- "Pass" --> Supervise["Phase 2: Foreground Process Supervisor"]
     end
 
@@ -59,21 +59,17 @@ flowchart TD
 
 ## 4. Component Design
 
-### 4.1 Remote Preflight Gate
+### 4.1 Read-Only Remote Preflight Gate
 
-Before spawning any registered scripts, `scripts/run_session.py` executes three deterministic checks against `--base-url` (e.g., `http://michael-desktop:8080`):
+Before spawning any registered scripts, `scripts/run_session.py` executes deterministic, read-only HTTP checks against `--base-url` (default: `http://michael-desktop:8080`, LAN IP `http://192.168.1.214:8080`):
 
 1. **Reachability & Health:** Calls `GET <base_url>/api/v1/health` with a short timeout (`3.0s`). Verifies:
    - HTTP `200 OK`
    - `status == "ok"`
    - `db.ok == True`
    - `journal_dir.configured == True`
-2. **Version Parity Check:** Compares `health["version"]` against the expected version resolved from:
-   - `ed-integration-smoke/pyproject.toml` (`[tool.uv.sources.ed-telemetry].rev`), or
-   - an explicit `--expected-version` CLI override (or optional `--check-github-latest` flag).
-3. **Actionable Remediation Output:** On failure, exits non-zero and prints the exact host remediation command:
-   - Unreachable: `ed-telemetry service start` (or `systemctl --user status ed-telemetry.service`)
-   - Outdated: `ed-telemetry service stop && curl -fsSL https://raw.githubusercontent.com/mnaatjes/ed-telemetry/main/packaging/linux/install.sh | bash`
+2. **Version Parity Check:** Compares `health["version"]` strictly against the expected `ed-telemetry` version pinned in `ed-integration-smoke/pyproject.toml` (`[tool.uv.sources.ed-telemetry].rev`).
+3. **Fail-Fast Diagnostics:** On any connectivity, health, or version mismatch failure, the runner halts immediately (non-zero exit code) and prints a clear diagnostic summary showing target host, expected version, observed version, and failing health fields—without attempting any remote command execution or service overrides on the target host.
 
 ### 4.2 Declarative Script Registry (`smoke_registry.toml`)
 
@@ -168,8 +164,8 @@ CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
 
 | Option | Pros | Cons | Verdict |
 | :--- | :--- | :--- | :--- |
-| **A. Fail-Fast HTTP Preflight + Foreground Runner (Proposed)** | Zero SSH complexity; zero orphan processes; clean `Ctrl+C` teardown; works identically across machines. | Requires running one command on `michael-desktop` when `ed-telemetry` actually needs an upgrade. | **Recommended** |
-| **B. Implicit SSH Auto-Start / Auto-Upgrade** | Fully zero-touch when `michael-desktop` is outdated. | Brittle over non-interactive SSH (`systemd --user` DBus/session environment pitfalls); silently mutates remote host state. | **Defer** to optional `--ssh-remediate` flag if ever needed |
+| **A. Read-Only HTTP Preflight + Foreground Runner (Proposed)** | Zero remote host mutation; zero SSH complexity; zero orphan processes; clean `Ctrl+C` teardown; works identically across machines. | Operator updates or starts `ed-telemetry` manually on the target host when preflight flags a mismatch. | **Recommended** |
+| **B. Remote SSH Start / Upgrade Overrides** | Automates remote host updates from the dev host. | Brittle over non-interactive SSH (`systemd --user` DBus/session environment pitfalls); introduces remote side effects and security surface. | **Rejected** (out of scope) |
 | **C. Detached Background Daemons (`nohup` / `systemd` per script)** | Survives closing terminal. | Easy to leak duplicate processes; harder to coordinate ad-hoc test sessions vs. permanent services. | **Use only for** a future dedicated homelab deployment under `/opt/...` |
 
 ---
@@ -178,7 +174,7 @@ CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
 
 1. **Phase 1 — Preflight & Registry Runner:**
    - Bump `ed-telemetry` pin in `ed-integration-smoke/pyproject.toml` to `v1.1.0`.
-   - Add `smoke_registry.toml` and `scripts/run_session.py` with HTTP health + version preflight and foreground process supervision.
+   - Add `smoke_registry.toml` and `scripts/run_session.py` with read-only HTTP health + version preflight and foreground process supervision.
    - Add unit tests (`tests/test_session_runner.py`) covering preflight pass/fail/version-mismatch and clean child teardown.
 2. **Phase 2 — Consumer Diagnostics Auditor:**
    - Add `scripts/hydration_auditor.py` writing session summaries, `ed-models` counts, and anomaly payloads to `.local/diagnostics.db`.
@@ -190,6 +186,5 @@ CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
 
 ## 7. Open Questions for Review
 
-1. **Version Source of Truth:** Should the preflight gate compare `michael-desktop`'s running version against `ed-integration-smoke/pyproject.toml` (deterministic, offline-safe) or query GitHub Releases for the latest `ed-telemetry` tag?
-2. **Auditor Mode Priority:** For Phase 2, should `hydration_auditor.py` prioritize **Live SSE Tap** (continuously exercises `ed-event-client` live during play) or **Cursor Pull (`since_id`)** (can catch up on sessions played when `run_session.py` wasn't running), or both?
-3. **SSH Remediation Flag:** Is fail-fast with a copy-paste upgrade command sufficient for Phase 1, or do you want an opt-in `--ssh-remediate` flag scoped into Phase 1?
+1. **Version Source of Truth:** Should the preflight gate compare the target host's running version strictly against `ed-integration-smoke/pyproject.toml` (deterministic, offline-safe) or also check GitHub Releases for newer `ed-telemetry` tags?
+2. **Auditor Mode Priority:** For Phase 2, should `hydration_auditor.py` prioritize **Live SSE Tap** (continuously exercises `ed-event-client` live during play), **Cursor Pull (`since_id`)** (can catch up on sessions played when `run_session.py` wasn't running), or both?
