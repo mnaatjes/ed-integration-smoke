@@ -45,12 +45,12 @@ flowchart TD
         VerCheck -- "Pass" --> Supervise["Phase 2: Foreground Process Supervisor"]
     end
 
-    subgraph LocalProcs ["Managed Child Processes (ed-integration-smoke)"]
-        Supervise --> Tail["tail_events.py (Live Console)"]
-        Supervise --> Audit["sync_audit.py / live_auditor.py"]
-        Supervise --> Future["Future: ed-state-client Validator"]
+    subgraph LocalProcs ["Managed Headless Workers (scripts/workers/)"]
+        Supervise --> Audit["scripts/workers/hydration_auditor.py"]
+        Supervise --> Future["Future: scripts/workers/state_validator.py"]
     end
 
+    Dev -. "Separate Terminal (After Preflight Passes)" .-> Interactive["Interactive CLI / UI\n(scripts/tail_events.py, apps/*)"]
     Audit --> DiagDB[(".local/diagnostics.db\n(Hydration Metrics & Anomalies)")]
     Supervise -- "SIGINT / SIGTERM" --> Teardown["Graceful Child Shutdown + Summary Report"]
 ```
@@ -71,9 +71,45 @@ Before spawning any registered scripts, `scripts/run_session.py` executes determ
 2. **Version Parity Check:** Compares `health["version"]` strictly against the expected `ed-telemetry` version pinned in `ed-integration-smoke/pyproject.toml` (`[tool.uv.sources.ed-telemetry].rev`).
 3. **Fail-Fast Diagnostics:** On any connectivity, health, or version mismatch failure, the runner halts immediately (non-zero exit code) and prints a clear diagnostic summary showing target host, expected version, observed version, and failing health fields—without attempting any remote command execution or service overrides on the target host.
 
-### 4.2 Declarative Script Registry (`smoke_registry.toml`)
+### 4.2 Directory Topology & Process Organization
 
-Diagnostic and test programs are declared in a version-controlled TOML manifest at the repository root:
+`ed-integration-smoke` has no `src/` library root; it is a cross-ecosystem integration harness. Scripts and apps are organized strictly by **execution lifecycle and terminal ownership**:
+
+```text
+ed-integration-smoke/
+├── smoke_registry.toml              # Declarative manifest of supervised headless workers
+├── scripts/
+│   ├── run_session.py               # Foreground preflight gate + worker process supervisor
+│   ├── workers/                     # Headless, non-interactive supervised workers (LEGAL in smoke_registry.toml)
+│   │   ├── hydration_auditor.py     # Live SSE tap / cursor-pull auditor -> .local/diagnostics.db
+│   │   └── state_validator.py       # (Future) ed-state-client invariant validator
+│   ├── tail_events.py               # Interactive live CLI viewer (run in own terminal)
+│   └── ...                          # Offline one-shot analysis/mapping scripts (map_*.py, mine_*.py)
+├── apps/                            # Interactive TUI/GUI prototypes (Textual/Rich Live; always own terminal)
+└── .local/                          # Gitignored runtime artifacts (logs/, diagnostics.db, handoff notes)
+```
+
+| Directory | Execution Class | Terminal / TTY Ownership | Legal in `smoke_registry.toml`? |
+| :--- | :--- | :--- | :--- |
+| `scripts/workers/` | Long-running headless diagnostic/recording workers | None (`stdin=DEVNULL`, piped logs) | **Yes (Exclusive)** |
+| `scripts/` (top-level viewers) | Interactive CLI viewers (`tail_events.py`) & offline one-shot scripts (`map_*.py`) | Owns operator terminal or runs ad-hoc | **No** |
+| `apps/` | Full interactive TUI / GUI prototypes (e.g., Textual dashboards, Rich Live views) | Owns full-screen alt-buffer TTY | **No** |
+
+### 4.3 Registration Legality Rules (`smoke_registry.toml`)
+
+A script is **legal** to register and run under `smoke_registry.toml` **if and only if** it satisfies all five headless worker invariants:
+
+1. **Strict Path Boundary:** The script entrypoint must reside inside `scripts/workers/`. `run_session.py` (and an automated `pytest` compliance test) rejects any registry entry pointing outside `scripts/workers/` (preventing interactive `apps/` or TTY viewers from being accidentally multiplexed).
+2. **Zero `stdin` / Zero TTY Dependency:** Must operate cleanly with `stdin=DEVNULL` and non-TTY piped `stdout`/`stderr`. Calls to `input()`, curses, Textual alt-screen buffers, or interactive prompts are forbidden.
+3. **Line-Oriented Structured Logging:** Must emit plain, line-delimited stdout/stderr messages suitable for `.local/logs/<name>_<timestamp>.log` and prefixed terminal mirroring—never ANSI cursor-rewriting progress bars or full-screen redraws.
+4. **Graceful `SIGTERM` / `SIGINT` Teardown:** Must trap `SIGTERM`/`SIGINT`, close active HTTP/SSE connections cleanly, flush SQLite transactions, and exit `0` within `5.0s`.
+5. **CLI Parameterization:** Must accept target connection and output paths via CLI flags interpolated by `smoke_registry.toml` (`--base-url`, `--db-path`)—never hardcoded hostnames or credentials.
+
+**Interactive Companion Workflow:** Once `run_session.py` passes preflight and its `scripts/workers/*` processes are active in Terminal 1, the operator freely launches interactive tools (`scripts/tail_events.py`, `apps/*`, or `preview_*.py`) in Terminal 2+ with full TTY/UI fidelity and zero multiplexing interference.
+
+### 4.4 Declarative Script Registry (`smoke_registry.toml`)
+
+Diagnostic workers are declared in a version-controlled TOML manifest at the repository root:
 
 ```toml
 [defaults]
@@ -81,24 +117,12 @@ base_url = "http://michael-desktop:8080"
 log_dir = ".local/logs"
 strict_version = true
 
-[[scripts]]
-name = "tail_events"
-enabled = true
-profiles = ["live", "default"]
-command = [
-    "uv", "run", "python", "scripts/tail_events.py",
-    "--base-url", "{base_url}",
-    "--max-status", "3",
-    "--wait-event", "StatusTelemetry",
-]
-restart_on_failure = false
-
-[[scripts]]
+[[workers]]
 name = "hydration_auditor"
 enabled = true
 profiles = ["live", "audit", "default"]
 command = [
-    "uv", "run", "python", "scripts/hydration_auditor.py",
+    "uv", "run", "python", "scripts/workers/hydration_auditor.py",
     "--base-url", "{base_url}",
     "--db-path", ".local/diagnostics.db",
 ]
@@ -109,18 +133,19 @@ Key properties:
 
 - **Profile Filtering:** Operators can launch everything (`--profile default`) or targeted subsets (`--profile audit`, `--only hydration_auditor`).
 - **Template Interpolation:** `{base_url}`, `{api_key}`, and `{log_dir}` are safely substituted into argv lists (never `shell=True`).
-- **Isolated Logging:** Each child process streams to `.local/logs/<name>_<timestamp>.log` and optionally mirrors prefixed output (`[tail_events]`, `[hydration_auditor]`) to the terminal.
+- **Isolated Logging:** Each child worker streams to `.local/logs/<name>_<timestamp>.log` and optionally mirrors prefixed lines (`[hydration_auditor]`) to the supervisor terminal.
 
-### 4.3 Foreground Process Supervisor Lifecycle
+### 4.5 Foreground Process Supervisor Lifecycle
 
-1. Spawns each enabled script via `asyncio.create_subprocess_exec` (no shell injection, clean process group management).
-2. Monitors child exit codes; optionally restarts transient workers (`restart_on_failure = true`) with bounded backoff.
-3. Registers `SIGINT` and `SIGTERM` handlers:
+1. Validates `smoke_registry.toml` schema and enforces the `scripts/workers/` path boundary invariant.
+2. Spawns each enabled worker via `asyncio.create_subprocess_exec(..., stdin=asyncio.subprocess.DEVNULL)` (no shell injection, no TTY contention).
+3. Monitors child exit codes; optionally restarts transient workers (`restart_on_failure = true`) with bounded backoff.
+4. Registers `SIGINT` and `SIGTERM` handlers:
    - Propagates `SIGTERM` to all active children.
    - Waits up to `5.0s` for clean flush/exit before escalating to `SIGKILL`.
    - Prints a concise end-of-session table (runtime duration, exit code, log file path, and summary counts).
 
-### 4.4 Consumer Diagnostics Auditor (`scripts/hydration_auditor.py`)
+### 4.6 Consumer Diagnostics Auditor (`scripts/workers/hydration_auditor.py`)
 
 To capture client-side `ed-event-client` / `ed-client-core` behavior without duplicating `ed-telemetry`'s raw database, the auditor supports two modes (or both):
 
@@ -174,13 +199,13 @@ CREATE TABLE IF NOT EXISTS diagnostic_anomalies (
 
 1. **Phase 1 — Preflight & Registry Runner:**
    - Bump `ed-telemetry` pin in `ed-integration-smoke/pyproject.toml` to `v1.1.0`.
-   - Add `smoke_registry.toml` and `scripts/run_session.py` with read-only HTTP health + version preflight and foreground process supervision.
-   - Add unit tests (`tests/test_session_runner.py`) covering preflight pass/fail/version-mismatch and clean child teardown.
+   - Create `scripts/workers/` directory, `smoke_registry.toml`, and `scripts/run_session.py` with read-only HTTP health + version preflight, path-boundary enforcement, and foreground process supervision.
+   - Add unit tests (`tests/test_session_runner.py`) covering preflight pass/fail/version-mismatch, registry legality validation, and clean child teardown.
 2. **Phase 2 — Consumer Diagnostics Auditor:**
-   - Add `scripts/hydration_auditor.py` writing session summaries, `ed-models` counts, and anomaly payloads to `.local/diagnostics.db`.
+   - Add `scripts/workers/hydration_auditor.py` writing session summaries, `ed-models` counts, and anomaly payloads to `.local/diagnostics.db`.
    - Register it in `smoke_registry.toml` under `["live", "audit", "default"]`.
 3. **Phase 3 — Future `ed-state-client` Registration:**
-   - Register `ed-state-client` invariant/reducer validation scripts in `smoke_registry.toml` with zero changes to `scripts/run_session.py`.
+   - Register `ed-state-client` invariant/reducer validation workers under `scripts/workers/` in `smoke_registry.toml` with zero changes to `scripts/run_session.py`.
 
 ---
 
