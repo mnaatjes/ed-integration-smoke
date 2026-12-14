@@ -163,6 +163,10 @@ def _cmd_start(args: argparse.Namespace) -> int:
         if not preflight.ok:
             return 1
 
+    print(f"  Workers:     {len(workers)} selected (profile={args.profile})")
+    for w in workers:
+        print(f"    - {w.name:<20} module={w.module} restart={w.restart_on_failure}")
+
     context = {
         "base_url": base_url,
         "api_key": os.environ.get("ED_API_KEY", ""),
