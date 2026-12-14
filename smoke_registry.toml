@@ -28,3 +28,15 @@ args = [
     "--telemetry-version", "{telemetry_version}",
 ]
 restart_on_failure = true
+
+[[workers]]
+name = "event_client_harvester"
+module = "ed_smoke_harness.workers.event_client_harvester"
+enabled = true
+profiles = ["harvest", "default"]
+args = [
+    "--base-url", "{base_url}",
+    "--db-path", "{db_dir}/diagnostics.db",
+    "--telemetry-version", "{telemetry_version}",
+]
+restart_on_failure = true

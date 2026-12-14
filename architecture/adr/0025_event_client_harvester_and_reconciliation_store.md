@@ -3,7 +3,7 @@ title: "ADR 0025: Live `ed-event-client` Harvester Worker (`event_client_harvest
 tags: ["architecture", "adr", "ed-integration-smoke", "ed-event-client", "ed-smoke-harness", "reconciliation", "sqlite"]
 created_at: "2026-12-14"
 last_updated_at: "2026-12-14"
-status: "draft"
+status: "accepted"
 ---
 
 # ADR 0025: Live `ed-event-client` Harvester Worker (`event_client_harvester`) and Hydrated Observation Schema
