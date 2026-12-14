@@ -55,4 +55,5 @@ Thumbs.db
 # Local database and domain mismatch telemetry artifacts
 /data/
 
-
+# Local-only session handoff and agent hydration notes
+.local/
