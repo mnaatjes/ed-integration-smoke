@@ -29,6 +29,7 @@ def test_layer1_ast_isolation_for_all_workers() -> None:
         tree = ast.parse(source, filename=str(path))
 
         imports_diagnostics_store = False
+        imports_corpus_store = False
         imports_worker_reporter = False
 
         for node in ast.walk(tree):
@@ -51,6 +52,10 @@ def test_layer1_ast_isolation_for_all_workers() -> None:
                     a.name == "DiagnosticsStore" for a in node.names
                 ):
                     imports_diagnostics_store = True
+                if mod == "ed_smoke_harness.corpus_store" and any(
+                    a.name == "CorpusStore" for a in node.names
+                ):
+                    imports_corpus_store = True
                 if mod == "ed_smoke_harness.reporter" and any(
                     a.name == "WorkerReporter" for a in node.names
                 ):
@@ -70,6 +75,11 @@ def test_layer1_ast_isolation_for_all_workers() -> None:
             assert imports_diagnostics_store, (
                 f"{path}: declares --db-path but does not import DiagnosticsStore "
                 "from ed_smoke_harness.store"
+            )
+        if "--corpus-db-path" in source:
+            assert imports_corpus_store, (
+                f"{path}: declares --corpus-db-path but does not import CorpusStore "
+                "from ed_smoke_harness.corpus_store"
             )
 
 

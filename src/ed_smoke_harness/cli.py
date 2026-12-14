@@ -156,12 +156,15 @@ def _cmd_start(args: argparse.Namespace) -> int:
         print(f"No enabled workers selected for profile={args.profile!r}.", file=sys.stderr)
         return 1
 
+    expected_version = resolve_expected_telemetry_version(args.pyproject)
+    resolved_telemetry_version = expected_version
     if not args.skip_preflight:
-        expected_version = resolve_expected_telemetry_version(args.pyproject)
         preflight = run_preflight(base_url=base_url, expected_version=expected_version)
         _print_preflight(preflight)
         if not preflight.ok:
             return 1
+        if preflight.observed_version:
+            resolved_telemetry_version = preflight.observed_version
 
     print(f"  Workers:     {len(workers)} selected (profile={args.profile})")
     for w in workers:
@@ -172,6 +175,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
         "api_key": os.environ.get("ED_API_KEY", ""),
         "log_dir": registry.log_dir,
         "db_dir": registry.db_dir,
+        "telemetry_version": resolved_telemetry_version,
     }
     supervisor = ForegroundSupervisor(
         workers=workers,
