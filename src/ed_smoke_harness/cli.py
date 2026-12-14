@@ -10,6 +10,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
+from ed_smoke_harness.console import (
+    render_divider,
+    render_preflight,
+    render_workers_table,
+    worker_color,
+)
 from ed_smoke_harness.preflight import (
     PreflightResult,
     resolve_expected_telemetry_version,
@@ -93,7 +103,12 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_preflight(result: PreflightResult, *, as_json: bool = False) -> None:
+def _print_preflight(
+    result: PreflightResult,
+    *,
+    as_json: bool = False,
+    console: Console | None = None,
+) -> None:
     if as_json:
         payload = {
             "ok": result.ok,
@@ -107,18 +122,7 @@ def _print_preflight(result: PreflightResult, *, as_json: bool = False) -> None:
         print(json.dumps(payload, indent=2))
         return
 
-    status_tag = "PASS" if result.ok else "FAIL"
-    print(f"[PREFLIGHT {status_tag}] Target: {result.base_url}")
-    print(
-        f"  Version:     observed={result.observed_version or 'N/A'} "
-        f"| expected={result.expected_version}"
-    )
-    print(
-        f"  Health:      db.ok={result.db_ok} "
-        f"| journal_dir.configured={result.journal_dir_configured}"
-    )
-    for err in result.errors:
-        print(f"  Error:       {err}")
+    render_preflight(console or Console(highlight=False), result)
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
@@ -137,14 +141,16 @@ def _cmd_list(args: argparse.Namespace) -> int:
         if args.profile is not None
         else registry.workers
     )
+    console = Console(highlight=False)
     if not workers:
-        print("No matching workers registered.")
+        console.print("No matching workers registered.", style="yellow")
         return 0
-    print(f"Registry: {args.registry} (default base_url={registry.base_url})")
-    for w in workers:
-        state = "enabled" if w.enabled else "disabled"
-        profs = ",".join(w.profiles)
-        print(f"  - {w.name:<20} [{state}] module={w.module} profiles=[{profs}]")
+    header = Text()
+    header.append("Registry: ", style="dim cyan")
+    header.append(str(args.registry), style="bold white")
+    header.append(f"  (default base_url={registry.base_url})", style="dim")
+    console.print(header)
+    render_workers_table(console, workers, profile=args.profile, show_state=True)
     return 0
 
 
@@ -156,19 +162,19 @@ def _cmd_start(args: argparse.Namespace) -> int:
         print(f"No enabled workers selected for profile={args.profile!r}.", file=sys.stderr)
         return 1
 
+    console = Console(highlight=False)
     expected_version = resolve_expected_telemetry_version(args.pyproject)
     resolved_telemetry_version = expected_version
     if not args.skip_preflight:
         preflight = run_preflight(base_url=base_url, expected_version=expected_version)
-        _print_preflight(preflight)
+        _print_preflight(preflight, console=console)
         if not preflight.ok:
             return 1
         if preflight.observed_version:
             resolved_telemetry_version = preflight.observed_version
 
-    print(f"  Workers:     {len(workers)} selected (profile={args.profile})")
-    for w in workers:
-        print(f"    - {w.name:<20} module={w.module} restart={w.restart_on_failure}")
+    render_workers_table(console, workers, profile=args.profile, show_state=False)
+    render_divider(console, "Live Worker Stream  (Ctrl+C to stop)")
 
     context = {
         "base_url": base_url,
@@ -185,16 +191,29 @@ def _cmd_start(args: argparse.Namespace) -> int:
         mirror_logs=not args.no_mirror,
     )
     summaries = asyncio.run(supervisor.run())
-    print("\nSession Summary:")
+
+    render_divider(console, "Session Summary")
+    summary_table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 2), header_style="dim")
+    summary_table.add_column("WORKER", no_wrap=True)
+    summary_table.add_column("EXIT", no_wrap=True)
+    summary_table.add_column("RESTARTS", no_wrap=True)
+    summary_table.add_column("DURATION", no_wrap=True)
+    summary_table.add_column("LOG", style="dim")
     for s in summaries:
-        print(
-            f"  - {s.name:<20} exit={s.exit_code} restarts={s.restarts} "
-            f"duration={s.duration_s:.2f}s log={s.log_path}"
+        exit_style = "green" if s.exit_code == 0 else "bold red"
+        summary_table.add_row(
+            Text(s.name, style=f"bold {worker_color(s.name)}"),
+            Text(str(s.exit_code), style=exit_style),
+            str(s.restarts),
+            f"{s.duration_s:.2f}s",
+            str(s.log_path),
         )
+    console.print(summary_table)
     return 0
 
 
 def _cmd_db(args: argparse.Namespace) -> int:
+    console = Console(highlight=False)
     with DiagnosticsStore(args.db_path) as store:
         if args.db_action == "status":
             summary = store.get_summary()
@@ -202,14 +221,21 @@ def _cmd_db(args: argparse.Namespace) -> int:
                 print(json.dumps(summary, indent=2))
             else:
                 kb = summary["file_size_bytes"] / 1024.0
-                print("Diagnostics DB Status:")
-                print(f"  Path:             {summary['db_path']}")
-                print(f"  File Size:        {kb:.2f} KB ({summary['file_size_bytes']:,} bytes)")
-                print(f"  Total Sessions:   {summary['total_sessions']:,}")
-                print(f"  Total Counts:     {summary['total_event_counts']:,}")
-                print(f"  Total Obs:        {summary['total_observations']:,}")
-                print(f"  Total Anomalies:  {summary['total_anomalies']:,}")
-                print(f"  Latest Telemetry: {summary['latest_telemetry_version'] or 'N/A'}")
+                console.print("Diagnostics DB Status", style="bold white")
+                tbl = Table(box=None, show_header=False, pad_edge=False, padding=(0, 2, 0, 2))
+                tbl.add_column("k", style="dim cyan", width=18)
+                tbl.add_column("v", style="bright_white")
+                tbl.add_row("Path", str(summary["db_path"]))
+                tbl.add_row("File Size", f"{kb:.2f} KB ({summary['file_size_bytes']:,} bytes)")
+                tbl.add_row("Total Sessions", f"{summary['total_sessions']:,}")
+                tbl.add_row("Total Counts", f"{summary['total_event_counts']:,}")
+                tbl.add_row("Total Obs", f"{summary['total_observations']:,}")
+                tbl.add_row("Total Anomalies", f"{summary['total_anomalies']:,}")
+                tbl.add_row(
+                    "Latest Telemetry",
+                    str(summary["latest_telemetry_version"] or "N/A"),
+                )
+                console.print(tbl)
             return 0
 
         if args.db_action == "anomalies":
