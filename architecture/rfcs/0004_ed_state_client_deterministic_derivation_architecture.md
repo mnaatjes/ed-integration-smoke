@@ -85,7 +85,46 @@ flowchart TD
     R2 --> T2
 ```
 
-### 3.1 Adopted Directory Topology — Option B (`tools/ed-state-derivation/` UV Workspace Dev-Package)
+### 3.1 Component & Process Breakdown (Diagram Reference)
+
+Each box in the diagram above performs one specific job:
+
+#### Upstream Package
+| Diagram Box | Plain-Language Role |
+| :--- | :--- |
+| **`ed-models (vX.Y.Z)`** | The external, pinned Python library that defines every *Elite Dangerous* journal event and its fields (e.g., `FSDJump`, `Docked`, `StatusTelemetry`). `ed-state-client` only reads this library; it never modifies it. |
+
+#### Build-Time Derivation Package (`tools/ed-state-derivation/` — Dev-Only)
+| Diagram Box | Plain-Language Role |
+| :--- | :--- |
+| **`CLI Entrypoint: uv run ed-state-derive ...`** | The single front door for running the pipeline (`build`, `check`, `status`). Developers and CI always use this command so no validation step is accidentally skipped. |
+| **`1. Version Validator`** | A safety gate that compares the `ed-models` version written in root `pyproject.toml` against the version actually installed in `.venv`. If they do not match, it stops immediately so artifacts are never built from a stale environment. |
+| **`2. Pre-Generation Static Analysis`** | Reads the installed `ed-models` Python classes using AST/dataclass reflection (without running the game or runtime code) to build a complete inventory of every event class, field name, and data type. |
+| **`3. Rule & Fidelity Resolver`** | Combines the discovered field inventory with declarative domain rules (and optional empirical corpus weights) to decide which event is the **primary** vs. **fallback** source for each state property, and validates **mutual-exclusivity (mutex)** groups (e.g., `DOCKED` vs. `IN_SUPERCRUISE`). |
+| **`4. Artifact Synthesizer`** | Writes the resolved knowledge out to disk in canonically sorted, 100% deterministic files (JSON, Markdown, and optional `_generated/` Python lookup tables) with zero timestamps or random values. |
+
+#### Committed Derived Artifacts (Read-Only Outputs)
+| Diagram Box | Plain-Language Role |
+| :--- | :--- |
+| **`architecture/reference/data/property_event_matrix.json`** | The machine-readable map of every state property to its ranked primary/fallback events and mutex rules. Consumed by automated architecture tests. |
+| **`docs/reference/canonical_property_map.md`** | A human-readable Markdown reference table showing developers which events update which state fields. |
+| **`src/ed_state_client/_generated/`** | Optional, tiny generated Python lookup tables (such as constant mutex flag groups) that runtime code can import safely without bundling any derivation tooling. |
+
+#### Hand-Written Runtime Package (`src/ed_state_client/`)
+| Diagram Box | Plain-Language Role |
+| :--- | :--- |
+| **`Domain State Models & Mutex Rules`** | The typed snapshots representing current game state (commander, ship, location, flight mode) plus rules ensuring mutually exclusive flags are never simultaneously true. |
+| **`Pure Reducers`** | Small, side-effect-free functions (`(current_state, event) -> next_state`) that apply one `ed-models` event at a time to update the state projection. |
+| **`State Engine & Public Facade`** | The runtime coordinator that subscribes to `ed-event-client`, feeds incoming events through the pure reducers in order, and exposes clean query methods to end-user apps. |
+
+#### CI & Release Gates (`tests/architecture/`)
+| Diagram Box | Plain-Language Role |
+| :--- | :--- |
+| **`uv run ed-state-derive check`** | Read-only CI drift check. Re-runs derivation in memory and fails the PR if committed artifacts are stale or were edited by hand. |
+| **`Mutex & Coverage Invariant Tests`** | Automated `pytest` suite verifying that reducers cover the properties in `property_event_matrix.json` and never allow impossible state combinations. |
+| **`MyPy Strict + Ruff + Import-Linter`** | Static quality gates enforcing strict Python types, formatting/lint rules, and architectural boundaries (e.g., guaranteeing `src/` never imports `tools/`). |
+
+### 3.2 Adopted Directory Topology — Option B (`tools/ed-state-derivation/` UV Workspace Dev-Package)
 
 To guarantee that the derivation pipeline is **self-contained and operated exclusively through a formal CLI commandset** (`ed-state-derive`) — without leaking dev tooling or CLI entrypoints into the published `ed-state-client` wheel — `ed-state-client` adopts **Topology B** (see [Note 0015 Section 5.5](../notes/0015_build_time_derivation_pipelines_invariants.md#55-example-topology-b--uv-workspace-dev-package-tools-recommended)):
 
@@ -100,7 +139,7 @@ To guarantee that the derivation pipeline is **self-contained and operated exclu
 | `src/ed_state_client/core/` | Hand-written pure reducers, state models, and state engine. | Yes | Yes |
 | `tests/architecture/` | Automated drift, version-lock, coverage, and mutex tests. | **No** | Yes |
 
-### 3.2 Formal CLI Commandset (`ed-state-derive`)
+### 3.3 Formal CLI Commandset (`ed-state-derive`)
 
 Internal pipeline modules are never executed ad-hoc. All developer and CI interactions go through the formal dev-only CLI registered by `tools/ed-state-derivation/pyproject.toml`:
 
