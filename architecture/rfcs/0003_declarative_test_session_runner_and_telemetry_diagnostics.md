@@ -172,7 +172,7 @@ All runtime databases live strictly under gitignored `.local/db/` (never under t
 
 #### B. Common Database Access Interface (`scripts/workers/_diagnostics_store.py`)
 
-Workers and offline query scripts must **never** open ad-hoc `sqlite3.connect()` handles with inconsistent schemas or pragmas. All reads and writes go through a shared `DiagnosticsStore` repository class (`scripts/workers/_diagnostics_store.py`) that enforces:
+Workers and offline query scripts must **never** open ad-hoc `sqlite3.connect()` handles or author raw SQL. All persistence goes through a single lightweight, **stdlib-only** (zero ORM dependencies such as SQLAlchemy) context-managed CRUD repository class — `DiagnosticsStore` (`scripts/workers/_diagnostics_store.py`) — that enforces:
 
 1. **Mandatory SQLite Pragmas on Every Connection:**
    - `PRAGMA journal_mode=WAL;` (enables concurrent readers while workers write)
@@ -180,13 +180,20 @@ Workers and offline query scripts must **never** open ad-hoc `sqlite3.connect()`
    - `PRAGMA foreign_keys=ON;`
    - `PRAGMA busy_timeout=5000;` (prevents lock contention when multiple supervised workers write concurrently)
 2. **Idempotent Schema Migration via `PRAGMA user_version`:** Automatically initializes and forward-migrates tables on startup without manual SQL steps.
-3. **Standardized Method Surface:**
-   - `open_session(session_uuid, worker_name, target_url, versions, host_meta) -> int`
-   - `close_session(session_id, exit_status, last_cursor_id=None) -> None`
-   - `record_event_count(session_id, event_type, topic, delta=1) -> None`
-   - `record_anomaly(session_id, category, detail, raw_payload_json=None, raw_hash=None, source_event_id=None) -> int`
-   - `get_last_cursor(target_url, worker_name) -> int | None`
-   - `query_anomalies(session_id=None, category=None, ed_telemetry_version=None, limit=100) -> list[dict[str, Any]]`
+3. **Standardized CRUD Method Surface:**
+   - **Create:** `open_session(session_uuid, worker_name, target_url, versions) -> int`, `record_event_count(session_id, event_type, topic, delta=1) -> None`, `record_anomaly(session_id, category, detail, raw_payload_json=None, raw_hash=None, source_event_id=None) -> int`
+   - **Read:** `get_last_cursor(target_url, worker_name) -> int | None`, `query_anomalies(session_id=None, category=None, ed_telemetry_version=None, limit=100) -> list[dict[str, Any]]`
+   - **Update:** `close_session(session_id, exit_status, last_cursor_id=None) -> None`
+   - **Delete:** `prune_sessions(older_than_days=None, ed_telemetry_version=None) -> int`
+4. **Minimal Worker Ergonomics (Zero SQL in Workers):**
+
+```python
+with DiagnosticsStore(args.db_path) as store:
+    sid = store.open_session(session_uuid, "hydration_auditor", args.base_url, versions)
+    store.record_event_count(sid, "FSDJump", "telemetry.journal")
+    store.record_anomaly(sid, "hydration_error", detail, raw_payload_json=raw, raw_hash=digest)
+    store.close_session(sid, "clean", last_cursor_id=cursor)
+```
 
 #### C. Common Storage & Provenance Metadata Patterns
 
