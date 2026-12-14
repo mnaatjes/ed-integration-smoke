@@ -11,23 +11,46 @@ from typing import Annotated, Any, cast
 import ed_models
 import typer
 from ed_client_core import RawFrameStreamProtocol
-from ed_event_client import StreamConfig, SubscriptionHandle, create_event_client
+from ed_event_client import (
+    FileDeltaEvent,
+    StreamConfig,
+    StreamConnectedEvent,
+    SubscriptionHandle,
+    TelemetryAuditEvent,
+    create_event_client,
+)
 from ed_models import JournalEvent, StatusTelemetry
 from rich.console import Console
 from rich.panel import Panel
+
+type TailEventTarget = (
+    type[JournalEvent]
+    | type[StatusTelemetry]
+    | type[StreamConnectedEvent]
+    | type[FileDeltaEvent]
+    | type[TelemetryAuditEvent]
+)
 
 app = typer.Typer(
     name="tail_events.py",
     help=(
         "Tail live Elite Dangerous events via ed-event-client "
-        "and observe @on, subscribe, and wait_for."
+        "and observe @on, subscribe, wait_for, and control-plane DTOs."
     ),
     no_args_is_help=False,
 )
 
+_CONTROL_EVENT_MAP: dict[str, TailEventTarget] = {
+    "StreamConnectedEvent": StreamConnectedEvent,
+    "FileDeltaEvent": FileDeltaEvent,
+    "TelemetryAuditEvent": TelemetryAuditEvent,
+}
 
-def resolve_event_class(name: str) -> type[JournalEvent] | type[StatusTelemetry]:
-    """Resolve an ed-models class name (e.g. 'FSDJump', 'StatusTelemetry') to its Python type."""
+
+def resolve_event_class(name: str) -> TailEventTarget:
+    """Resolve an ed-models or control-plane class name to its Python type."""
+    if name in _CONTROL_EVENT_MAP:
+        return _CONTROL_EVENT_MAP[name]
     if name == "JournalEvent":
         return cast(type[JournalEvent], JournalEvent)
     if name == "StatusTelemetry":
@@ -36,13 +59,13 @@ def resolve_event_class(name: str) -> type[JournalEvent] | type[StatusTelemetry]
     if isinstance(candidate, type) and issubclass(candidate, JournalEvent | StatusTelemetry):
         return candidate
     raise typer.BadParameter(
-        f"Unknown ed-models event class '{name}'. "
-        "Example valid names: FSDJump, Docked, StatusTelemetry."
+        f"Unknown event class '{name}'. "
+        "Examples: FSDJump, Docked, StatusTelemetry, StreamConnectedEvent, TelemetryAuditEvent."
     )
 
 
 def format_event_summary(event: object, *, max_fields: int = 5) -> str:
-    """Format a compact single-line summary of an ed-models dataclass."""
+    """Format a compact single-line summary of an ed-models or control-plane dataclass."""
     if dataclasses.is_dataclass(event) and not isinstance(event, type):
         data = dataclasses.asdict(event)
         items = [f"{k}={v!r}" for k, v in list(data.items())[:max_fields]]
@@ -62,6 +85,7 @@ async def run_tail(
     topic: str | None = None,
     api_key: str | None = None,
     filter_historical: bool = True,
+    show_control: bool = True,
     max_status: int | None = None,
     wait_event: str | None = None,
     wait_timeout: float = 30.0,
@@ -72,7 +96,7 @@ async def run_tail(
 ) -> dict[str, int]:
     """Run the live multi-pattern tailer and return observed pattern counts."""
     out = console or Console()
-    counts = {"on": 0, "sub": 0, "wait_for": 0}
+    counts = {"on": 0, "sub": 0, "wait_for": 0, "control": 0}
 
     config = StreamConfig(
         base_url=base_url,
@@ -87,7 +111,7 @@ async def run_tail(
         raw_stream=raw_stream,
     )
 
-    # Pattern 1: Declarative Decorator (@client.on) on all JournalEvents
+    # Pattern 1: Declarative Decorator (@client.on) on all JournalEvents (pure gameplay)
     @client.on(JournalEvent)
     async def on_journal(event: JournalEvent) -> None:
         counts["on"] += 1
@@ -95,6 +119,33 @@ async def run_tail(
             f"[dim]{_utc_now()}[/dim] [bold cyan][ON][/bold cyan] "
             f"[bold]{type(event).__name__}[/bold] {format_event_summary(event)}"
         )
+
+    # Optional Control-Plane Observers (ADR-0005: never leak into @on(JournalEvent))
+    if show_control:
+
+        @client.on(StreamConnectedEvent)
+        async def on_connected(event: StreamConnectedEvent) -> None:
+            counts["control"] += 1
+            out.print(
+                f"[dim]{_utc_now()}[/dim] [bold blue][CTRL][/bold blue] "
+                f"[bold]StreamConnectedEvent[/bold] {format_event_summary(event)}"
+            )
+
+        @client.on(FileDeltaEvent)
+        async def on_file_delta(event: FileDeltaEvent) -> None:
+            counts["control"] += 1
+            out.print(
+                f"[dim]{_utc_now()}[/dim] [bold blue][CTRL][/bold blue] "
+                f"[bold]FileDeltaEvent[/bold] {format_event_summary(event)}"
+            )
+
+        @client.on(TelemetryAuditEvent)
+        async def on_audit(event: TelemetryAuditEvent) -> None:
+            counts["control"] += 1
+            out.print(
+                f"[dim]{_utc_now()}[/dim] [bold yellow][CTRL][/bold yellow] "
+                f"[bold]TelemetryAuditEvent[/bold] {format_event_summary(event)}"
+            )
 
     # Pattern 2: Dynamic Subscription (client.subscribe / handle.unsubscribe) on StatusTelemetry
     status_handle_box: list[SubscriptionHandle] = []
@@ -122,6 +173,7 @@ async def run_tail(
         Panel.fit(
             f"[bold]URL:[/bold] {config.build_stream_url()}\n"
             f"[bold]Filter Historical:[/bold] {filter_historical} | "
+            f"[bold]Control Plane:[/bold] {show_control} | "
             f"[bold]API Key:[/bold] {'set' if api_key else 'none'}\n"
             f"[bold]Patterns Active:[/bold] [cyan]@on(JournalEvent)[/cyan], "
             f"[green]subscribe(StatusTelemetry)[/green]"
@@ -137,7 +189,7 @@ async def run_tail(
 
     waiter_task: asyncio.Task[Any] | None = None
 
-    async def _run_waiter(target: type[JournalEvent] | type[StatusTelemetry]) -> None:
+    async def _run_waiter(target: TailEventTarget) -> None:
         try:
             matched = await client.wait_for(target, timeout=wait_timeout)
             counts["wait_for"] += 1
@@ -192,6 +244,13 @@ def tail(
         bool,
         typer.Option("--include-historical", help="Include historical replay frames on connect"),
     ] = False,
+    show_control: Annotated[
+        bool,
+        typer.Option(
+            "--show-control/--no-show-control",
+            help="Show opt-in control-plane DTOs (StreamConnectedEvent, FileDeltaEvent, Audit)",
+        ),
+    ] = True,
     max_status: Annotated[
         int | None,
         typer.Option(
@@ -203,7 +262,7 @@ def tail(
         str | None,
         typer.Option(
             "--wait-event",
-            help="Demonstrate one-shot wait_for() on a specific ed-models class (e.g. FSDJump)",
+            help="One-shot wait_for() target (e.g. FSDJump, StatusTelemetry, StreamConnectedEvent)",
         ),
     ] = None,
     wait_timeout: Annotated[
@@ -219,7 +278,7 @@ def tail(
         typer.Option("--log-level", help="Logging level for ed_event_client (DEBUG/WARNING/ERROR)"),
     ] = "WARNING",
 ) -> None:
-    """Connect to a live ed-telemetry host and observe @on, subscribe, and wait_for in real time."""
+    """Connect to ed-telemetry and observe @on, subscribe, wait_for, and control DTOs live."""
     logging.basicConfig(
         level=getattr(logging, log_level.upper(), logging.WARNING),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -232,6 +291,7 @@ def tail(
                 topic=topic,
                 api_key=api_key,
                 filter_historical=not include_historical,
+                show_control=show_control,
                 max_status=max_status,
                 wait_event=wait_event,
                 wait_timeout=wait_timeout,

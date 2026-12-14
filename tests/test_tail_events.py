@@ -1,8 +1,9 @@
-"""Offline unit tests for scripts/tail_events.py exercising all 3 ed-event-client patterns."""
+"""Offline unit tests for scripts/tail_events.py exercising all 3 patterns + control DTOs."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Mapping
 from io import StringIO
 from typing import Any
@@ -34,9 +35,22 @@ class _FakeRawFrameStream:
 
 
 @pytest.mark.asyncio
-async def test_tail_events_observes_on_dynamic_auto_unsubscribe_and_wait_for() -> None:
+async def test_tail_events_observes_on_dynamic_wait_for_and_control_dtos() -> None:
     stop_event = asyncio.Event()
     frames: list[Mapping[str, Any]] = [
+        {"event": "connected"},
+        {
+            "topic": "telemetry.audit",
+            "timestamp": "2026-12-14T00:00:00Z",
+            "payload": json.dumps(
+                {
+                    "timestamp": "2026-12-14T00:00:00Z",
+                    "action": "selected",
+                    "target_path": "/tmp/Journal.log",
+                    "detail": "Selected active journal",
+                }
+            ),
+        },
         {
             "timestamp": "2026-12-13T23:30:00Z",
             "event": "FSDJump",
@@ -74,8 +88,9 @@ async def test_tail_events_observes_on_dynamic_auto_unsubscribe_and_wait_for() -
     counts = await run_tail(
         base_url="http://offline.test",
         filter_historical=False,
+        show_control=True,
         max_status=1,
-        wait_event="StatusTelemetry",
+        wait_event="StreamConnectedEvent",
         wait_timeout=2.0,
         console=console,
         raw_stream=fake_stream,
@@ -86,12 +101,18 @@ async def test_tail_events_observes_on_dynamic_auto_unsubscribe_and_wait_for() -
     assert counts["on"] == 1
     assert counts["sub"] == 1
     assert counts["wait_for"] == 1
+    assert counts["control"] == 2
     assert "[ON]" in output
     assert "[SUB]" in output
+    assert "[CTRL]" in output
+    assert "StreamConnectedEvent" in output
+    assert "TelemetryAuditEvent" in output
     assert "Auto-unsubscribed StatusTelemetry" in output
     assert "[WAIT_FOR]" in output
 
 
-def test_resolve_event_class_resolves_known_ed_models() -> None:
-    cls = resolve_event_class("StatusTelemetry")
-    assert cls.__name__ == "StatusTelemetry"
+def test_resolve_event_class_resolves_ed_models_and_control_dtos() -> None:
+    assert resolve_event_class("StatusTelemetry").__name__ == "StatusTelemetry"
+    assert resolve_event_class("StreamConnectedEvent").__name__ == "StreamConnectedEvent"
+    assert resolve_event_class("TelemetryAuditEvent").__name__ == "TelemetryAuditEvent"
+    assert resolve_event_class("FileDeltaEvent").__name__ == "FileDeltaEvent"
