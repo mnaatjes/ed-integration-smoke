@@ -24,11 +24,12 @@ We will implement **`CorpusStore`** and **`raw_corpus_harvester`** inside `src/e
 
 1. **Stdlib-Only `CorpusStore` Repository (`src/ed_smoke_harness/corpus_store.py`):**
    - Manages `.local/db/corpus_cache.db` using the same mandatory SQLite pragmas as `DiagnosticsStore` (`journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`, `PRAGMA user_version = 1`).
-   - Stores raw events idempotently with composite `PRIMARY KEY (source_url, source_id)` so restarts, overlapping polls, or multi-host harvests never produce duplicates:
+   - Stores raw events idempotently with composite `PRIMARY KEY (source_url, source_endpoint, source_id)` so restarts, overlapping polls, multi-endpoint harvesters, or multi-host harvests never produce duplicates:
 
      ```sql
      CREATE TABLE IF NOT EXISTS raw_telemetry_events (
          source_url TEXT NOT NULL,
+         source_endpoint TEXT NOT NULL,
          source_id INTEGER NOT NULL,
          event_id TEXT NOT NULL,
          topic TEXT NOT NULL,
@@ -40,20 +41,21 @@ We will implement **`CorpusStore`** and **`raw_corpus_harvester`** inside `src/e
          producer_version TEXT,
          payload_bytes INTEGER NOT NULL,
          payload_json TEXT NOT NULL,
-         PRIMARY KEY (source_url, source_id)
+         PRIMARY KEY (source_url, source_endpoint, source_id)
      );
 
+     CREATE INDEX IF NOT EXISTS idx_corpus_endpoint ON raw_telemetry_events(source_endpoint);
      CREATE INDEX IF NOT EXISTS idx_corpus_topic ON raw_telemetry_events(topic);
      CREATE INDEX IF NOT EXISTS idx_corpus_event_name ON raw_telemetry_events(event_name);
      CREATE INDEX IF NOT EXISTS idx_corpus_producer_ver ON raw_telemetry_events(producer_version);
      CREATE INDEX IF NOT EXISTS idx_corpus_timestamp ON raw_telemetry_events(timestamp);
      ```
 
-   - Extracts `event_name` (from top-level JSON `"event"` key when present, else `NULL`) and records `payload_bytes` (`len(payload_json.encode("utf-8"))`) on ingest to enable instant frequency and bandwidth profiling without re-parsing JSON.
+   - Stamps `source_endpoint = "/api/v1/events/query"` on every row harvested by `raw_corpus_harvester`, extracts `event_name` (from top-level JSON `"event"` key when present, else `NULL`), and records `payload_bytes` (`len(payload_json.encode("utf-8"))`) on ingest to enable instant frequency and bandwidth profiling without re-parsing JSON.
    - Exposes context-managed CRUD methods: `upsert_events()`, `get_last_source_id()`, `get_summary()`, and `prune_by_version()`.
 2. **Headless Worker `raw_corpus_harvester` (`src/ed_smoke_harness/workers/raw_corpus_harvester.py`):**
    - Accepts `--base-url`, `--db-path` (`.local/db/diagnostics.db`), `--corpus-db-path` (`.local/db/corpus_cache.db`), `--telemetry-version`, `--poll-interval` (default `5.0s`), `--batch-limit` (default `500`), and `--max-batches` (`0` = run until `SIGTERM`/`SIGINT`).
-   - Resumes monotonically from `max(CorpusStore.get_last_source_id(base_url), DiagnosticsStore.get_last_cursor(base_url, "raw_corpus_harvester"))` (default `0`).
+   - Resumes monotonically from `max(CorpusStore.get_last_source_id(base_url, "/api/v1/events/query"), DiagnosticsStore.get_last_cursor(base_url, "raw_corpus_harvester"))` (default `0`).
    - Queries `GET <base_url>/api/v1/events/query?since_id=<cursor>&producer_version=<ver>&order=asc&limit=<batch_limit>`:
      - Drains backlogs immediately without sleeping while `len(batch) == batch_limit`.
      - Sleeps interruptibly for `--poll-interval` when caught up (`len(batch) < batch_limit`).
