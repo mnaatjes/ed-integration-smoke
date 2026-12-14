@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Implemented `ed-smoke-session` declarative test session harness (`src/ed_smoke_harness/`, [RFC 0003](architecture/rfcs/0003_declarative_test_session_runner_and_telemetry_diagnostics.md), [ADR 0022](architecture/adr/0022_declarative_test_session_harness_and_diagnostics_store.md), [SDD-007](architecture/designs/SDD-007_declarative_test_session_harness_and_diagnostics_store.md)) with read-only HTTP preflight verification, `smoke_registry.toml` worker registry, `ForegroundSupervisor` process lifecycle management, stdlib-only `DiagnosticsStore` (`.local/db/diagnostics.db`), and 3-layer AST/schema/runtime worker compliance tests (`tests/test_worker_compliance.py`).
+- Implemented structured `WorkerReporter` Logfmt facade ([ADR 0023](architecture/adr/0023_worker_reporter_structured_output_protocol.md)) with Diataxis worker guides (`docs/how-to/build_a_smoke_worker.md`, `docs/reference/worker_reporter_protocol.md`) and `TestWorker` reference implementation.
+- Implemented `raw_corpus_harvester` worker and `CorpusStore` (`.local/db/corpus_cache.db`, [ADR 0024](architecture/adr/0024_raw_corpus_harvester_worker.md)) capturing raw `/api/v1/events/query` telemetry with `source_endpoint` and canonical `{telemetry_version}` provenance.
+- Implemented `event_client_harvester` worker and `DiagnosticsStore` schema v2 `hydrated_observations` table ([ADR 0025](architecture/adr/0025_event_client_harvester_and_reconciliation_store.md)) streaming live events via `ed-event-client` for raw-vs-hydrated reconciliation.
+- Added borderless Rich console styling (`src/ed_smoke_harness/console.py`, `tests/test_console.py`) with padded `Rule` dividers and live Logfmt highlighting in `ed-smoke-session` while keeping `.local/logs/*.log` plain uncolored text.
+- Updated `scripts/tail_events.py` to support `ed-event-client` control-plane event subscriptions (`StreamConnectedEvent`, `TelemetryAuditEvent`, `FileDeltaEvent`).
 - Implemented decoupled presentation DTOs under `dto/navigation.py` (`NavigationRouteDto`, `RouteWaypointDto`, `FsdTargetDto`) isolating widget rendering from raw telemetry payloads.
 - Implemented `RouteTrackingUseCase` (`use_cases/route_tracking.py`) mapping reactive `RouteProgressUpdated` events and public navigation state into clean presentation DTOs.
 - Implemented discrete UI molecules:
