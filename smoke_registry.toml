@@ -12,5 +12,19 @@ profiles = ["verify", "default"]
 args = [
     "--base-url", "{base_url}",
     "--db-path", "{db_dir}/diagnostics.db",
+    "--telemetry-version", "{telemetry_version}",
+]
+restart_on_failure = true
+
+[[workers]]
+name = "raw_corpus_harvester"
+module = "ed_smoke_harness.workers.raw_corpus_harvester"
+enabled = true
+profiles = ["harvest", "default"]
+args = [
+    "--base-url", "{base_url}",
+    "--db-path", "{db_dir}/diagnostics.db",
+    "--corpus-db-path", "{db_dir}/corpus_cache.db",
+    "--telemetry-version", "{telemetry_version}",
 ]
 restart_on_failure = true

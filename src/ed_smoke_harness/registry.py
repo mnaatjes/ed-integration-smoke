@@ -8,7 +8,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_PLACEHOLDERS: frozenset[str] = frozenset({"base_url", "api_key", "log_dir", "db_dir"})
+ALLOWED_PLACEHOLDERS: frozenset[str] = frozenset(
+    {"base_url", "api_key", "log_dir", "db_dir", "telemetry_version"}
+)
 WORKER_MODULE_PREFIX = "ed_smoke_harness.workers."
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _MODULE_SEGMENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")

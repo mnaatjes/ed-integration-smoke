@@ -3,7 +3,7 @@ title: "ADR 0024: Raw Corpus Harvester Worker (`raw_corpus_harvester`) and Local
 tags: ["architecture", "adr", "ed-integration-smoke", "ed-smoke-harness", "corpus", "sqlite", "workers"]
 created_at: "2026-12-14"
 last_updated_at: "2026-12-14"
-status: "draft"
+status: "accepted"
 ---
 
 # ADR 0024: Raw Corpus Harvester Worker (`raw_corpus_harvester`) and Local `CorpusStore` Persistence
