@@ -251,6 +251,20 @@ CREATE INDEX IF NOT EXISTS idx_anomalies_session ON diagnostic_anomalies(session
 CREATE INDEX IF NOT EXISTS idx_anomalies_category ON diagnostic_anomalies(category);
 ```
 
+### 4.8 Automated Worker & Storage Compliance Enforcement (`tests/test_worker_compliance.py`)
+
+To guarantee that every worker under `scripts/workers/` respects the headless contract and routes all database persistence exclusively through `DiagnosticsStore`, `ed-integration-smoke` enforces a 3-layer automated compliance suite in `pytest`:
+
+1. **Layer 1 — AST Isolation Gate (Static Analysis):**
+   - Inspects every `*.py` file under `scripts/workers/` (excluding `_diagnostics_store.py` itself) via Python's `ast` module.
+   - **Fails `pytest`** if any worker directly imports `sqlite3` (or invokes `sqlite3.connect()`), calls `input()`, or imports forbidden interactive TTY frameworks (`textual`, `curses`, `rich.live`).
+   - Verifies that any worker accepting `--db-path` imports `DiagnosticsStore` from `_diagnostics_store`.
+2. **Layer 2 — Registry Legality Gate (`smoke_registry.toml`):**
+   - Parses `smoke_registry.toml` and asserts that every `[[workers]]` entrypoint resolves strictly inside `scripts/workers/`, exists on disk, and uses only approved template placeholders (`{base_url}`, `{db_dir}`, `{log_dir}`, `{api_key}`).
+3. **Layer 3 — Store & Subprocess Contract Tests:**
+   - Verifies `DiagnosticsStore` applies `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, and `PRAGMA user_version` on every opened connection.
+   - Executes each registered worker with `--help` and `stdin=DEVNULL` to verify non-blocking CLI startup and flag parameterization.
+
 ---
 
 ## 5. Trade-Offs & Alternatives Considered
@@ -265,13 +279,13 @@ CREATE INDEX IF NOT EXISTS idx_anomalies_category ON diagnostic_anomalies(catego
 
 ## 6. Phased Implementation Plan
 
-1. **Phase 1 — Preflight & Registry Runner:**
+1. **Phase 1 — Preflight, Registry Runner & Compliance Gate:**
    - Bump `ed-telemetry` pin in `ed-integration-smoke/pyproject.toml` to `v1.1.0`.
    - Create `scripts/workers/` directory, `smoke_registry.toml`, and `scripts/run_session.py` with read-only HTTP health + version preflight, path-boundary enforcement, and foreground process supervision.
-   - Add unit tests (`tests/test_session_runner.py`) covering preflight pass/fail/version-mismatch, registry legality validation, and clean child teardown.
+   - Add `tests/test_session_runner.py` and `tests/test_worker_compliance.py` enforcing Layer 1 (AST isolation) and Layer 2 (registry legality) gates.
 2. **Phase 2 — Common Store & Consumer Diagnostics Auditor:**
    - Implement `scripts/workers/_diagnostics_store.py` (`DiagnosticsStore`) with WAL/FK/busy-timeout pragmas, full `ed-*` version vector stamping, and `PRAGMA user_version` migrations writing to `.local/db/diagnostics.db`.
-   - Add `scripts/workers/hydration_auditor.py` using `DiagnosticsStore` and register it in `smoke_registry.toml` under `["live", "audit", "default"]`.
+   - Add `scripts/workers/hydration_auditor.py` using `DiagnosticsStore`, register it in `smoke_registry.toml` under `["live", "audit", "default"]`, and enable Layer 3 store/subprocess contract tests in `tests/test_worker_compliance.py`.
 3. **Phase 3 — Future `ed-state-client` Registration:**
    - Register `ed-state-client` invariant/reducer validation workers under `scripts/workers/` in `smoke_registry.toml` (sharing `DiagnosticsStore`) with zero changes to `scripts/run_session.py`.
 
