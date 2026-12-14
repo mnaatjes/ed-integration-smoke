@@ -1,0 +1,146 @@
+---
+title: "RFC 0004: Composition and Necessity of Deterministic Build-Time Derivation in `ed-state-client`"
+tags: ["rfc", "architecture", "ed-state-client", "schema-driven-development", "derivation-pipeline", "static-analysis"]
+created_at: "2026-12-14"
+last_updated_at: "2026-12-14"
+---
+
+# RFC 0004: Composition and Necessity of Deterministic Build-Time Derivation in `ed-state-client`
+
+## 1. Executive Summary
+
+`ed-state-client` is responsible for turning a live stream of *Elite Dangerous* telemetry events (from `ed-event-client` / `ed-models`) into a reliable, queryable **State Projection** (current system, ship, docked status, commander mode, fuel, etc.).
+
+Unlike a simple event forwarder, a state engine embeds deep domain knowledge about the game:
+
+1. **Which events update which state properties** (across 287+ `ed-models` event types and 560+ properties).
+2. **Which event is authoritative** when multiple events report the same property (e.g., `Location` vs. `FSDJump` vs. `CarrierJump` for `StarSystem`).
+3. **Which states are mutually exclusive** (e.g., `DOCKED` vs. `IN_SUPERCRUISE`, or `IN_MAIN_SHIP` vs. `IN_SRV` vs. `ON_FOOT`).
+
+Maintaining those mappings and exclusivity rules by hand across `ed-models` releases is error-prone and silently drifts whenever Frontier adds or alters journal events. This RFC defines **why** `ed-state-client` requires a **Schema-Driven, Build-Time Derivation Pipeline** with a **Pre-Generation Static Analysis Pass**, and **how** those pieces are composed cleanly without coupling build tooling to runtime code.
+
+---
+
+## 2. Why This System Is Necessary
+
+### 2.1 The Three Failure Modes of Hand-Maintained Reducers
+
+| Failure Mode | What Goes Wrong Without Derivation | How Build-Time Derivation Prevents It |
+| :--- | :--- | :--- |
+| **Silent Coverage Drift** | A new `ed-models` release adds or renames an event/field; reducers keep passing old unit tests while missing live updates. | Version-locked static analysis immediately surfaces new/changed fields and fails CI drift checks until reconciled. |
+| **Conflicting State Sources** | Two reducers update the same property with inconsistent priority or overwrite newer data with stale snapshots. | A deterministic property-to-event fidelity matrix explicitly ranks primary vs. fallback event sources. |
+| **Impossible State Combinations** | A reducer sets `on_foot = True` on `Disembark` but forgets to clear `in_main_ship` or `in_srv`, leaving contradictory state. | Explicit mutual-exclusivity (mutex) groups are codified in build-time tables and enforced by automated invariant tests. |
+
+### 2.2 Why It Must Happen at Build Time (Not Runtime)
+
+- **Zero Runtime Overhead:** Players' apps should not run AST parsing or reflection on startup.
+- **Human Reviewability:** Every change to event mappings or exclusivity rules appears as a clear Git diff on a feature branch before release.
+- **Offline Reproducibility:** The package builds and passes all tests without a live `ed-telemetry` server or network access.
+
+---
+
+## 3. System Composition
+
+`ed-state-client` composes three distinct, strictly separated layers:
+
+```mermaid
+flowchart TD
+    subgraph UPSTREAM["Upstream Package (Pinned Read-Only Dependency)"]
+        M["ed-models (vX.Y.Z)"]
+    end
+
+    subgraph PIPELINE["Build-Time Derivation Pipeline (scripts/pipeline/ — Dev Only)"]
+        P1["1. Version Validator\n(pyproject.toml == installed ed-models)"]
+        P2["2. Pre-Generation Static Analysis\n(AST / dataclass field & type reflection)"]
+        P3["3. Rule & Fidelity Resolver\n(Primary/fallback ranking + mutex groups)"]
+        P4["4. Artifact Synthesizer\n(Sorted JSON, Markdown, optional _generated/ tables)"]
+        P1 --> P2 --> P3 --> P4
+    end
+
+    subgraph ARTIFACTS["Committed Derived Artifacts (Read-Only, Never Hand-Edited)"]
+        A1["architecture/reference/data/\nproperty_event_matrix.json"]
+        A2["docs/reference/\ncanonical_property_map.md"]
+        A3["src/ed_state_client/_generated/\n(optional runtime lookup tables)"]
+    end
+
+    subgraph RUNTIME["Hand-Written Runtime Package (src/ed_state_client/)"]
+        R1["Domain State Models & Mutex Rules"]
+        R2["Pure Reducers"]
+        R3["State Engine & Public Facade"]
+    end
+
+    subgraph VERIFY["CI & Release Gates (tests/architecture/)"]
+        T1["Pipeline --check Drift Gate"]
+        T2["Mutex & Coverage Invariant Tests"]
+        T3["MyPy Strict + Ruff + Import-Linter"]
+    end
+
+    M --> P1
+    P4 --> A1
+    P4 --> A2
+    P4 --> A3
+    A3 -.-> R1
+    A1 -.-> T2
+    R2 --> T2
+```
+
+### 3.1 Directory Topology Inside `ed-state-client`
+
+| Path | Role | Shipped in Wheel? | Editable by Hand? |
+| :--- | :--- | :---: | :---: |
+| `pyproject.toml` | Pins exact `ed-models` dependency version. | Yes (metadata) | Yes |
+| `scripts/pipeline/` | Build-time derivation pipeline stages & CLI runner. | **No** | Yes |
+| `architecture/reference/data/` | Machine-readable derived JSON graph (version-stamped). | **No** | **No** (generated) |
+| `docs/reference/` | Human-readable property & mutex reference tables. | **No** | **No** (generated) |
+| `src/ed_state_client/_generated/` | Optional compact runtime lookup tables (e.g., mutex groups). | Yes | **No** (generated) |
+| `src/ed_state_client/core/` | Hand-written pure reducers, state models, and state engine. | Yes | Yes |
+| `tests/architecture/` | Automated drift, version-lock, coverage, and mutex tests. | **No** | Yes |
+
+---
+
+## 4. Operational Workflow & CI Branch Rules
+
+### 4.1 When Derivation Runs
+
+1. **Local Generation (Non-`main` Branch Only):**
+   - Triggered by a developer on a dedicated branch (e.g., `chore/sync-ed-models-v0.2.2` or `feat/add-carrier-reducers`) whenever `ed-models` is upgraded or derivation rules change.
+   - Developer runs the pipeline CLI to regenerate artifacts, inspects `git diff`, updates any affected reducers, and commits everything together in a PR.
+2. **CI Drift Verification (Every PR & `main`, Read-Only):**
+   - CI runs the pipeline in `--check` mode (no file writes, no auto-commits).
+   - If the freshly derived output differs from the committed artifacts by even one byte, CI fails immediately.
+   - CI also runs `tests/architecture/`, `pytest`, `mypy --strict`, `ruff`, and `lint-imports`.
+
+### 4.2 Governing Rules
+
+- **Rule 1 — Never Auto-Commit on `main`:** Derived state rules affect runtime behavior and must always be human-reviewed via PR.
+- **Rule 2 — 100% Determinism:** Same `ed-models` version and rule inputs must always yield byte-for-byte identical output (sorted keys, no timestamps).
+- **Rule 3 — No Runtime Imports from `scripts/pipeline/`:** Enforced by `import-linter` so build tooling can never leak into runtime execution.
+- **Rule 4 — Empirical Feedback Loop via `ed-integration-smoke`:** Static derivation guarantees *structural* correctness; live harvested data from `ed-smoke-session` (`raw_corpus_harvester` + `event_client_harvester`) validates *behavioral* accuracy during real gameplay and feeds future fidelity refinements.
+
+---
+
+## 5. Relationship to Existing Fleet Work
+
+`ed-fleet-client` already proved a working prototype of this exact pattern (see `ed-fleet-client` ADR 0005 and SDD 0006, `scripts/pipeline/`). When extracting and formalizing `ed-state-client` as a standalone package in the fleet:
+
+1. The derivation pipeline moves cleanly into `ed-state-client`'s `scripts/pipeline/`.
+2. Mutual-exclusivity (state mutex) definitions are promoted to first-class derived/verified invariants alongside the property-to-event fidelity matrix.
+3. `ed-integration-smoke` provides the empirical replay corpus (`corpus_cache.db` + `diagnostics.db`) to verify `ed-state-client` reducers against real recorded sessions.
+
+---
+
+## 6. Open Decisions for Next Phase (ADR / SDD)
+
+1. **Runtime `_generated/` vs. Test-Only Artifacts:** Decide whether `ed-state-client` emits a small `src/ed_state_client/_generated/mutex_groups.py` module for runtime enforcement, or keeps generated artifacts strictly in `architecture/reference/data/` and validates hand-written state transitions via `tests/architecture/`.
+2. **Empirical Corpus Input Mode:** Decide whether `ed-state-client`'s derivation pipeline stays 100% static by default (relying solely on `ed-models` + declarative mutex specs) with an optional offline fixture snapshot exported from `ed-integration-smoke` for fidelity weights.
+
+---
+
+## 7. Related Documents
+
+- [Note 0014: Schema-Driven Development](../notes/0014_schema_driven_development_invariants.md)
+- [Note 0015: Build-Time Derivation Pipelines](../notes/0015_build_time_derivation_pipelines_invariants.md)
+- [Note 0016: Pre-Generation & Static Analysis](../notes/0016_pre_generation_and_static_analysis_invariants.md)
+- [Derivation Architecture Glossary](../reference/derivation_architecture_glossary.md)
+- [RFC 0002: Domain-Aware Predictive Lifecycle & Mutex Resilience](0002_domain_aware_predictive_lifecycle_and_mutex_resilience.md)
+- [RFC 0003: Declarative Test-Session Harness (`ed_smoke_harness`)](0003_declarative_test_session_runner_and_telemetry_diagnostics.md)
