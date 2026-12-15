@@ -167,11 +167,11 @@ Mutable operational data and version-controlled derived knowledge must never occ
 | **Tier 2: Common Frozen Artifacts** | `architecture/reference/data/<pipeline_name>/` & `docs/reference/derived/` | **Yes** (read-only) | Canonical sorted JSON & Markdown. | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, docs, or downstream pipelines. |
 | **Tier 3: Shipped Runtime Tables (Optional)** | `src/<runtime_pkg>/_generated/` | **Yes** (read-only) | Minimal typed Python constants. | Tiny, zero-dependency constant tables imported by runtime code when runtime enforcement is needed. |
 
-### 6.3 Common Machine-Readable Output Location & Format
+### 6.3 Common Machine-Readable Output Location, Envelope, & Lineage Carry-Over
 
 - **Location:** `architecture/reference/data/<pipeline_name>/<artifact>.json`
 - **Format:** UTF-8 JSON, 2-space indentation, canonically sorted keys (`sort_keys=True`), trailing newline, zero wall-clock timestamps or random IDs.
-- **Standard Envelope Schema:** Every emitted JSON artifact wraps its domain data in the same top-level provenance envelope so tests and downstream pipelines can inspect any artifact uniformly:
+- **Standard Envelope Schema:** Every emitted JSON artifact wraps its domain data in the same top-level provenance envelope so tests, humans, and downstream pipelines can inspect lineage uniformly:
 
 ```json
 {
@@ -181,11 +181,36 @@ Mutable operational data and version-controlled derived knowledge must never occ
     "ed-models": "0.2.1"
   },
   "input_fingerprints": {
+    "architecture/reference/data/ed_corpus_miner/empirical_profile.json": "sha256:...",
     "rules/mutex_specs.toml": "sha256:..."
+  },
+  "source_evidence": {
+    "corpus_cache": {
+      "snapshot_id": "corpus_cache_20261215T013000Z_e5f6a7b8",
+      "adapter": "sqlite_backup",
+      "sha256": "e5f6a7b8...",
+      "row_count": 14820,
+      "producer_versions": ["1.1.0"],
+      "min_timestamp_utc": "2026-12-14T01:56:21Z",
+      "max_timestamp_utc": "2026-12-15T01:28:04Z"
+    }
   },
   "payload": {}
 }
 ```
+
+#### 6.3.1 Metadata Evidence Carry-Over Protocol
+
+To guarantee end-to-end bug reproducibility without an extra checkout service, every RFC 0005 pipeline propagates provenance metadata forward like a relay baton:
+
+1. **Stage 1 (`Gate`) Captures & Verifies Evidence:**
+   - When reading a **registered `.local/data/snapshots/` snapshot** (Class 4), Stage 1 verifies its `sha256` against `.local/data/manifest.json` and copies **only the deterministic evidence fields** defined in [RFC 0006 Section 4.1](0006_staging_snapshot_acquisition_and_manifest_controller.md#41-common-snapshot-metadata-parameters-manifestjson-contract) (`snapshot_id`, `source`, `adapter`, `sha256`, `row_count`, `producer_versions`, `min_timestamp_utc`, `max_timestamp_utc`) into `ValidatedInputManifest`. Local-only fields (`origin_path`, `pulled_at_utc`, `relative_path`) are **strictly stripped** so committed artifacts never leak host paths or break determinism.
+   - When reading an **upstream Tier-2 JSON artifact** (Class 3), Stage 1 computes its `sha256` into `input_fingerprints` **and** inherits (merges) the upstream artifact's `upstream_versions` and `source_evidence` dictionaries. If two upstream artifacts declare conflicting versions for the same upstream package or snapshot, Stage 1 **fails fast**.
+   - When reading **declarative rule specs** (Class 2), Stage 1 records each file's `sha256` in `input_fingerprints`.
+2. **Stage 4 (`Synthesizer`) Stamps the Envelope:**
+   - Stage 4 writes the merged `upstream_versions`, `input_fingerprints`, and `source_evidence` into the output JSON header with canonically sorted keys.
+3. **Result (Self-Describing Reproduction):**
+   - Any final artifact (such as `property_event_matrix.json` or `mutex_matrix.json`) is 100% self-describing: a developer investigating a bug can read `source_evidence.corpus_cache.snapshot_id` directly from the committed JSON, run `uv run ed-data-sync select <snapshot_id>`, and reproduce the exact derivation deterministically.
 
 ### 6.4 Common Markdown Output Location & Format
 

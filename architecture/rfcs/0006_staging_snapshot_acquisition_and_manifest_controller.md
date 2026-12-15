@@ -84,7 +84,26 @@ Snapshots are stored **per source in their native format** (never merged into a 
     └── cache/                               # Disposable per-pipeline scratch caches (if needed)
 ```
 
-### 4.1 `manifest.json` Schema
+### 4.1 Common Snapshot Metadata Parameters (`manifest.json` Contract)
+
+Every snapshot pulled and stored by `ed-data-sync` — regardless of source or adapter — **must** record the following canonical metadata parameters in `.local/data/manifest.json`:
+
+| Field | Type | Required | Propagated Downstream? | Purpose |
+| :--- | :--- | :---: | :---: | :--- |
+| `snapshot_id` | `str` | Yes | **Yes** | Unique immutable identifier (`<source>_<YYYYMMDDTHHMMSSZ>_<sha8>`). |
+| `source` | `str` | Yes | **Yes** | Registered source name from `sources.toml` (e.g., `corpus_cache`). |
+| `adapter` | `str` | Yes | **Yes** | Acquisition adapter used (e.g., `sqlite_backup`). |
+| `sha256` | `str` | Yes | **Yes** | Full SHA-256 content digest of the immutable snapshot file. |
+| `row_count` | `int` | Yes | **Yes** | Total number of records captured in the snapshot. |
+| `producer_versions` | `list[str]` | Yes | **Yes** | Sorted unique upstream producer versions observed (e.g., `["1.1.0"]`). |
+| `min_timestamp_utc` | `str \| null` | Yes | **Yes** | Earliest event timestamp in the snapshot (ISO 8601 UTC) for time-window provenance. |
+| `max_timestamp_utc` | `str \| null` | Yes | **Yes** | Latest event timestamp in the snapshot (ISO 8601 UTC) for time-window provenance. |
+| `size_bytes` | `int` | Yes | No (local) | File size on disk for local storage monitoring and pruning. |
+| `origin_path` | `str` | Yes | No (local) | Local host path the snapshot was pulled from (excluded downstream to prevent host-path leakage in Git). |
+| `relative_path` | `str` | Yes | No (local) | Relative path under `.local/data/` (e.g., `snapshots/corpus_cache/...`). |
+| `pulled_at_utc` | `str` | Yes | No (local) | Wall-clock time of the local pull (excluded downstream to preserve byte-for-byte determinism). |
+
+Example `.local/data/manifest.json`:
 
 ```json
 {
@@ -103,7 +122,9 @@ Snapshots are stored **per source in their native format** (never merged into a 
       "sha256": "e5f6a7b8...",
       "size_bytes": 4194304,
       "row_count": 14820,
-      "producer_versions": ["1.1.0"]
+      "producer_versions": ["1.1.0"],
+      "min_timestamp_utc": "2026-12-14T01:56:21Z",
+      "max_timestamp_utc": "2026-12-15T01:28:04Z"
     }
   ]
 }
