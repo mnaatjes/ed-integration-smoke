@@ -147,7 +147,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
 
 ---
 
-## 4. Directory Topology Inside `ed-state-client`
+## 4. Directory Topology & Exact Output Routing Inside `ed-state-client`
 
 Directly instantiating [RFC 0005 Section 5.1](0005_canonical_deterministic_derivation_pipeline_blueprint.md#51-single-pipeline-vs-multi-pipeline-option) and [RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md):
 
@@ -156,7 +156,8 @@ ed-state-client/
 ├── pyproject.toml                       # Pins ed-models; [tool.uv.workspace] members = ["tools/*"]
 ├── src/
 │   └── ed_state_client/                 # Shipped runtime wheel (ZERO imports from tools/*)
-│       ├── _generated/                  # Optional read-only mutex_groups.py (never hand-edited)
+│       ├── _generated/                  # Optional read-only runtime lookup modules (never hand-edited)
+│       │   └── mutex_groups.py          # Emitted by Pipeline 4 (ed-mutex-resolver)
 │       └── core/                        # Hand-written state models, pure reducers, state engine
 ├── tools/                               # Dev-only workspace packages (never published)
 │   ├── ed-data-sync/                    # Staging Controller (RFC 0006) -> CLI: `ed-data-sync`
@@ -167,24 +168,48 @@ ed-state-client/
 │   └── ed-hydration-mapper/             # Pipeline 5 -> CLI: `ed-hydration-map`
 ├── architecture/
 │   └── reference/
-│       └── data/                        # Common Tier-2 canonical JSON root (committed)
-│           ├── ed_schema_catalog/schema_catalog.json
-│           ├── ed_corpus_miner/empirical_profile.json
-│           ├── ed_fidelity_matrix/property_event_matrix.json
-│           ├── ed_mutex_resolver/mutex_matrix.json
-│           └── ed_hydration_mapper/snapshot_hydration_map.json
+│       └── data/                        # Common Tier-2 canonical JSON root (committed, read-only)
+│           ├── ed_schema_catalog/
+│           │   └── schema_catalog.json
+│           ├── ed_corpus_miner/
+│           │   └── empirical_profile.json
+│           ├── ed_fidelity_matrix/
+│           │   └── property_event_matrix.json
+│           ├── ed_mutex_resolver/
+│           │   └── mutex_matrix.json
+│           └── ed_hydration_mapper/
+│               └── snapshot_hydration_map.json
 ├── docs/
 │   └── reference/
-│       └── derived/                     # Common Markdown output root (committed)
+│       └── derived/                     # Common Tier-2 Markdown output root (committed, read-only)
+│           ├── ed_schema_catalog.md
+│           ├── ed_corpus_miner_summary.md
+│           ├── canonical_property_map.md
+│           ├── ed_fidelity_matrix_review.md
+│           ├── ed_mutex_resolver_review.md
+│           └── snapshot_hydration_map.md
 ├── tests/
 │   ├── fixtures/                        # Tiny deterministic JSON fixtures for offline unit tests
 │   └── architecture/                    # Runs all 5 CLI `check` gates + reducer invariant tests
 └── .local/                              # Gitignored! Common Tier-1 staging store (managed by ed-data-sync)
     └── data/
         ├── manifest.json                # Provenance index of all local snapshots
-        ├── snapshots/corpus_cache/      # Immutable read-only snapshots (`chmod 444`)
+        ├── snapshots/<source>/          # Immutable read-only snapshots (`chmod 444`)
         └── cache/                       # Disposable per-pipeline scratch caches
 ```
+
+### 4.1 Per-Pipeline Output Routing Table (Canonical Paths)
+
+Every tool under `tools/*` writes **only** to its explicitly assigned output paths below — never into another pipeline's directory or into hand-written `src/ed_state_client/core/`:
+
+| Tool / Pipeline | Tier-1 Local Output (`.local/data/` — Gitignored) | Tier-2 Machine-Readable JSON (`architecture/reference/data/`) | Tier-2 Human-Readable Markdown (`docs/reference/derived/`) | Tier-3 Runtime Lookup (`src/ed_state_client/_generated/`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`ed-data-sync`** *(Staging)* | `.local/data/manifest.json` + `.local/data/snapshots/<source>/*` | *(none)* | *(none)* | *(none)* |
+| **1. `ed-schema-catalog`** | *(none)* | `architecture/reference/data/ed_schema_catalog/schema_catalog.json` | `docs/reference/derived/ed_schema_catalog.md` | *(none)* |
+| **2. `ed-corpus-miner`** | *(optional disposable cache: `.local/data/cache/ed_corpus_miner.db`)* | `architecture/reference/data/ed_corpus_miner/empirical_profile.json` | `docs/reference/derived/ed_corpus_miner_summary.md` | *(none)* |
+| **3. `ed-fidelity-matrix`** | *(none)* | `architecture/reference/data/ed_fidelity_matrix/property_event_matrix.json` | `docs/reference/derived/canonical_property_map.md` + `docs/reference/derived/ed_fidelity_matrix_review.md` | *(none)* |
+| **4. `ed-mutex-resolver`** | *(none)* | `architecture/reference/data/ed_mutex_resolver/mutex_matrix.json` | `docs/reference/derived/ed_mutex_resolver_review.md` | `src/ed_state_client/_generated/mutex_groups.py` *(optional — see Section 6)* |
+| **5. `ed-hydration-mapper`** | *(none)* | `architecture/reference/data/ed_hydration_mapper/snapshot_hydration_map.json` | `docs/reference/derived/snapshot_hydration_map.md` | *(none)* |
 
 ---
 
