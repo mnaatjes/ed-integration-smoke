@@ -105,7 +105,8 @@ A repository may host **one** derivation package (`tools/<pipeline-pkg>/`) or **
 │       ├── _generated/                  # Optional, tiny, read-only derived lookup tables (never hand-edited)
 │       └── core/                        # Hand-written domain logic consuming or verified against artifacts
 ├── tools/                               # Multi-pipeline dev-only workspace (never published to PyPI)
-│   ├── <pipeline-a>/                    # e.g. ed-corpus-miner (registers `<cli-a>`)
+│   ├── <staging-controller>/            # Optional (RFC 0006): pulls external DBs -> `.local/data/snapshots/` + `manifest.json`
+│   ├── <pipeline-a>/                    # e.g. ed-corpus-miner (reads registered snapshot from `manifest.json`)
 │   │   ├── pyproject.toml
 │   │   ├── rules/                       # Human-authored, versioned declarative rule specs (*.toml)
 │   │   └── src/<pipeline_a>/            # cli.py, gate.py, extractors/, resolvers/, synthesizer.py
@@ -118,7 +119,7 @@ A repository may host **one** derivation package (`tools/<pipeline-pkg>/`) or **
 │           ├── extractors/              # Stage 2: Pure read-only AST / snapshot / SQLite extractors
 │           ├── resolvers/               # Stage 3: Rule evaluation, scoring, ranking, invariant checks
 │           ├── synthesizer.py           # Stage 4: Pure deterministic byte emitter & `check` diff engine
-│           └── storage/                 # Read-only adapters for local `.local/data/` DBs
+│           └── storage/                 # Read-only adapters for registered `.local/data/snapshots/` DBs
 ├── architecture/
 │   └── reference/
 │       └── data/                        # Common machine-readable JSON output root (committed)
@@ -132,9 +133,10 @@ A repository may host **one** derivation package (`tools/<pipeline-pkg>/`) or **
 ├── tests/
 │   ├── fixtures/                        # Small, deterministic plain-text test fixtures for offline CI
 │   └── architecture/                    # Automated drift, version-lock, & invariant verification tests
-└── .local/                              # Gitignored! Common local working data store
+└── .local/                              # Gitignored! Common local staging & working store
     └── data/
-        ├── inputs/                      # Read-only external SQLite DBs (e.g., harvested corpus_cache.db)
+        ├── manifest.json                # Provenance index written by Staging Controller (RFC 0006)
+        ├── snapshots/<source>/          # Immutable read-only snapshots (`chmod 444`)
         └── cache/                       # Per-pipeline disposable scratch caches (<pipeline_name>.db)
 ```
 
@@ -146,14 +148,14 @@ To guarantee that every pipeline inside a repository (such as `ed-state-client`)
 
 ### 6.1 Common Selection of Valid Input Data
 
-A compliant pipeline may read **only** from these four approved input classes:
+A compliant derivation pipeline **never pulls data directly from external repositories, hosts, or live databases**. It may read **only** from these four approved local input classes:
 
 1. **Pinned Upstream Packages / Schemas:** Installed read-only in `.venv` and version-locked against root `pyproject.toml`.
 2. **Versioned Declarative Rule Specs:** Human-authored `.toml` (preferred) or `.yaml` files inside `tools/<pipeline-pkg>/rules/`.
 3. **Frozen Upstream Derivation Artifacts:** Canonical JSON files emitted by another pipeline under `architecture/reference/data/<upstream_pipeline>/`.
-4. **Explicit Local SQLite Databases (Periodic Local `build` Only):** Local `.db` files under `.local/data/inputs/` passed via an explicit CLI flag (`--input-db`). **Never** required by CI `check` mode.
+4. **Registered Immutable Local Snapshots (Periodic Local `build` Only):** Checksummed snapshots under `.local/data/snapshots/<source>/` indexed in `.local/data/manifest.json` and staged by a dedicated Staging Controller ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md)). **Never** required by CI `check` mode.
 
-**Strictly Forbidden Inputs:** Live network/HTTP calls, wall-clock timestamps (`datetime.now()`), unseeded randomness, or unpinned host filesystem paths outside the repository.
+**Strictly Forbidden Inputs:** Live network/HTTP calls, direct pulls from external repos or live mutable DBs, wall-clock timestamps (`datetime.now()`), unseeded randomness, or unregistered host paths.
 
 ### 6.2 Common Data Store Practices (Three-Tier Isolation)
 
@@ -161,7 +163,7 @@ Mutable operational data and version-controlled derived knowledge must never occ
 
 | Storage Tier | Common Location | Committed to Git? | Access Mode & Format | Purpose |
 | :--- | :--- | :---: | :--- | :--- |
-| **Tier 1: Common Local Data Store** | `.local/data/inputs/` & `.local/data/cache/` | **No** (gitignored) | Inputs opened read-only (`file:<path>?mode=ro`); disposable caches as `<pipeline_name>.db`. | Holds large harvested SQLite corpora and optional local working caches without risking mutation of source DBs or bloating Git. |
+| **Tier 1: Common Local Staging Store** | `.local/data/manifest.json`, `.local/data/snapshots/<source>/`, & `.local/data/cache/` | **No** (gitignored) | Snapshots are immutable (`chmod 444`) and opened read-only (`file:<path>?mode=ro`); verified via `sha256` in Stage 1. | Isolates heavy binary empirical snapshots staged by [RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md) from Git and from live external writers. |
 | **Tier 2: Common Frozen Artifacts** | `architecture/reference/data/<pipeline_name>/` & `docs/reference/derived/` | **Yes** (read-only) | Canonical sorted JSON & Markdown. | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, docs, or downstream pipelines. |
 | **Tier 3: Shipped Runtime Tables (Optional)** | `src/<runtime_pkg>/_generated/` | **Yes** (read-only) | Minimal typed Python constants. | Tiny, zero-dependency constant tables imported by runtime code when runtime enforcement is needed. |
 
@@ -206,11 +208,13 @@ When a pipeline discovers **new candidates, unmapped properties, or rule contrad
 
 ## 7. Chaining Multiple Derivation Pipelines
 
-When a repository or ecosystem runs **multiple sibling derivation pipelines** under `tools/*` (for example, an *Empirical Mining Pipeline* producing timing/co-occurrence statistics, and a *Final Synthesis Pipeline* combining those statistics with static schemas and curated rules), pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts** in `architecture/reference/data/<pipeline_name>/`:
+When a repository runs **multiple sibling derivation pipelines** under `tools/*`, external data acquisition is isolated in the **Staging Controller ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md))**, and derivation pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts** in `architecture/reference/data/<pipeline_name>/`:
 
 ```mermaid
 flowchart LR
-    DB[".local/data/inputs/\n(Read-Only Raw Corpus DB)"] -->|"Periodic Local Run"| P1["Pipeline A:\nEmpirical Miner\n(uv run <miner-cli> build)"]
+    EXT["External Source DB"] -->|"Periodic Sync (RFC 0006)"| SYNC["Staging Controller\n(uv run <sync-cli> pull)"]
+    SYNC -->|"Immutable Snapshot + sha256"| DB[".local/data/\nmanifest.json + snapshots/"]
+    DB -->|"Registered Snapshot Read"| P1["Pipeline A:\nEmpirical Miner\n(uv run <miner-cli> build)"]
     P1 -->|"Emits Frozen Snapshot"| F1["architecture/reference/data/<miner>/\nempirical_profile.json\n(Committed, Versioned)"]
     F1 -->|"Frozen Read-Only Input"| P2["Pipeline B:\nBuild-Time Synthesizer\n(uv run <synth-cli> build | check)"]
     UP["Pinned Upstream Schema"] --> P2
@@ -220,7 +224,8 @@ flowchart LR
 
 This decoupling guarantees that:
 
-- **Pipeline A** can run periodically against gigabytes of local `.local/data/inputs/*.db` without ever requiring those databases in CI.
+- **Staging (`<sync-cli>`)** owns all external source access, backups, and snapshot history — derivation pipelines never touch external repos.
+- **Pipeline A** runs periodically against verified, immutable local snapshots without ever requiring those databases in CI.
 - **Pipeline B** remains 100% offline, fast, and deterministic in CI because it only reads frozen, versioned inputs.
 - **Human verification (Section 6.5)** sits explicitly between empirical discovery and curated domain rules.
 
@@ -231,7 +236,7 @@ This decoupling guarantees that:
 Any future RFC or ADR proposing a concrete derivation pipeline must declare compliance with RFC 0005 by specifying:
 
 1. **Workspace Package & CLI Name:** Exact `tools/<pipeline-pkg>/` path and `<tool-cli>` subcommands (`build`, `check`, `status`).
-2. **Valid Input Manifest:** Which of the 4 approved input classes (Section 6.1) the pipeline consumes.
+2. **Valid Input Manifest:** Which of the 4 approved local input classes (Section 6.1) the pipeline consumes.
 3. **Stage 1–4 Mapping:** Concrete inputs, IRs, resolution rules, and synthesized outputs for each stage.
 4. **Standard Output & Storage Paths:** Exact paths under `architecture/reference/data/<pipeline_name>/`, `docs/reference/derived/`, optional `src/<runtime_pkg>/_generated/`, and `.local/data/`.
 5. **Human-Verification Trigger:** What discoveries/contradictions surface to the Section 6.5 HITL review gate.
@@ -241,6 +246,7 @@ Any future RFC or ADR proposing a concrete derivation pipeline must declare comp
 
 ## 9. Related Documents
 
+- [RFC 0006: Staging & Snapshot Acquisition Controller (`ed-data-sync`)](0006_staging_snapshot_acquisition_and_manifest_controller.md)
 - [Note 0014: Schema-Driven Development](../notes/0014_schema_driven_development_invariants.md)
 - [Note 0015: Build-Time Derivation Pipelines](../notes/0015_build_time_derivation_pipelines_invariants.md)
 - [Note 0016: Pre-Generation & Static Analysis](../notes/0016_pre_generation_and_static_analysis_invariants.md)

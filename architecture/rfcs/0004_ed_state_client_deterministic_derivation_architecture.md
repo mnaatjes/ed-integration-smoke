@@ -21,9 +21,9 @@ Rather than collapsing all five concerns into one monolithic script, this RFC in
 
 ```mermaid
 flowchart TD
-    subgraph SOURCES["Primary Sources (Read-Only)"]
-        UP["Pinned ed-models (vX.Y.Z)"]
-        DB[".local/data/inputs/corpus_cache.db\n(Gitignored — Local Periodic Run Only)"]
+    subgraph SOURCES["Primary Sources & Staging (RFC 0006)"]
+        UP["Pinned ed-models (vX.Y.Z)\n(pyproject.toml)"]
+        SYNC["tools/ed-data-sync/\n(uv run ed-data-sync pull)\n-> .local/data/manifest.json + snapshots/"]
     end
 
     subgraph TIER1["Layer 1: Foundation Pipelines (Independent)"]
@@ -54,7 +54,7 @@ flowchart TD
     end
 
     UP --> P1 --> F1
-    DB -.->|"Explicit --input-db"| P2 --> F2
+    SYNC -.->|"Registered Snapshot (Read-Only)"| P2 --> F2
 
     F1 --> P3
     F2 --> P3
@@ -79,7 +79,7 @@ flowchart TD
 | # | Pipeline Package (`tools/*`) | Formal CLI | Primary Inputs | Output Artifact (`architecture/reference/data/`) | Why `ed-state-client` Needs It |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `tools/ed-schema-catalog/` | `ed-schema-catalog` | Pinned `ed-models` (AST/types) | `ed_schema_catalog/schema_catalog.json` | Single authoritative inventory of every event, field, type, bitmask enum (`StatusFlags`/`StatusFlags2`), inheritance link, and nullability (`T` vs. `T \| None`). |
-| 2 | `tools/ed-corpus-miner/` | `ed-corpus-mine` | `.local/data/inputs/corpus_cache.db` (read-only) | `ed_corpus_miner/empirical_profile.json` | Anonymized statistical summary (event cadence, transition sequences, flag co-occurrence counts, field presence rates) with zero raw payloads or personal data. |
+| 2 | `tools/ed-corpus-miner/` | `ed-corpus-mine` | Registered `corpus_cache` snapshot from `.local/data/manifest.json` (staged by `ed-data-sync`) | `ed_corpus_miner/empirical_profile.json` | Anonymized statistical summary (event cadence, transition sequences, flag co-occurrence counts, field presence rates) with zero raw payloads or personal data. |
 | 3 | `tools/ed-fidelity-matrix/` | `ed-fidelity-matrix` | `schema_catalog.json` + `empirical_profile.json` + `rules/overrides.toml` | `ed_fidelity_matrix/property_event_matrix.json` | Ranks **primary** vs. **fallback** writer events per state property and flags `*unmapped*` fields so reducers never collide or silently drift. |
 | 4 | `tools/ed-mutex-resolver/` | `ed-mutex-resolve` | `schema_catalog.json` + `empirical_profile.json` + `rules/mutex_specs.toml` | `ed_mutex_resolver/mutex_matrix.json` (+ optional `_generated/mutex_groups.py`) | Validates mutually exclusive state groups (`IN_MAIN_SHIP`/`IN_SRV`/`ON_FOOT`; `DOCKED`/`SUPERCRUISE`) and surfaces empirical contradictions to human review. |
 | 5 | `tools/ed-hydration-mapper/` | `ed-hydration-map` | `schema_catalog.json` + `empirical_profile.json` + `rules/hydration_rules.toml` | `ed_hydration_mapper/snapshot_hydration_map.json` | Maps companion JSON files (`Status.json`, `Cargo.json`, `NavRoute.json`, etc.) to trigger events and lifecycle reset boundaries (`LoadGame`, `Died`, `Shutdown`). |
@@ -88,7 +88,7 @@ flowchart TD
 
 ## 3. Detailed Specification of Each Pipeline (RFC 0005 Conformance)
 
-Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic_derivation_pipeline_blueprint.md)'s 5-stage contract (`Stage 0 CLI -> Stage 1 Gate -> Stage 2 Extraction -> Stage 3 Resolution -> Stage 4 Deterministic Synthesis`), emits the RFC 0005 canonical JSON provenance envelope, and writes Markdown summaries to `docs/reference/derived/`.
+Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic_derivation_pipeline_blueprint.md)'s 5-stage contract (`Stage 0 CLI -> Stage 1 Gate -> Stage 2 Extraction -> Stage 3 Resolution -> Stage 4 Deterministic Synthesis`), emits the RFC 0005 canonical JSON provenance envelope, and writes Markdown summaries to `docs/reference/derived/`. None of the pipelines pull external data directly; external empirical acquisition is owned exclusively by `tools/ed-data-sync/` ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md)).
 
 ### 3.1 Pipeline 1: `ed-schema-catalog` (Static Schema & Structural Analysis)
 
@@ -103,14 +103,14 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
 
 ### 3.2 Pipeline 2: `ed-corpus-miner` (Empirical Gameplay Profiler)
 
-- **Package & CLI:** `tools/ed-corpus-miner/` -> `uv run ed-corpus-mine build --input-db .local/data/inputs/corpus_cache.db | check | status`
-- **Valid Inputs:** Local SQLite DB in `.local/data/inputs/` opened strictly read-only (`file:<path>?mode=ro`, Class 4) + optional `rules/miner_config.toml` (Class 2).
+- **Package & CLI:** `tools/ed-corpus-miner/` -> `uv run ed-corpus-mine build [--snapshot <id>] | check | status`
+- **Valid Inputs:** Registered immutable `corpus_cache` snapshot from `.local/data/manifest.json` (staged by `ed-data-sync`, Class 4; opened read-only `file:<path>?mode=ro`) + optional `rules/miner_config.toml` (Class 2). **Never** pulls directly from external repos or raw host journal files.
 - **Stage 1–4 Processes:**
-  - *Stage 1 (Gate):* Verify SQLite DB readability, schema version, and `producer_version` provenance tags.
-  - *Stage 2 (Extraction):* Query event timestamps, event names, `Status.json` flag integers, and non-null field keys without exporting any raw payloads or commander identifiers.
+  - *Stage 1 (Gate):* Resolve target `snapshot_id` (default: active `corpus_cache` in `.local/data/manifest.json`), verify its `sha256` digest matches the manifest, and verify `producer_version` provenance tags.
+  - *Stage 2 (Extraction):* Query raw `payload_json` (unhydrated ground truth), event names, timestamps, and raw `Status.json` `Flags`/`Flags2` bitmasks while filtering out control-plane topics (`telemetry.audit`, `telemetry.file_delta`) and exporting zero raw payloads or commander identifiers.
   - *Stage 3 (Resolution):* Compute event frequency/cadence ($\lambda$), median inter-arrival times ($\Delta t$), adjacent event chronology transition counts (e.g., `StartJump -> FSDJump`), `StatusFlags` pairwise co-occurrence matrix, and non-null field presence rates.
-  - *Stage 4 (Synthesis):* Emit compact (~50–200 KB), anonymized `architecture/reference/data/ed_corpus_miner/empirical_profile.json` and `docs/reference/derived/ed_corpus_miner_summary.md`.
-- **CI Rule:** `ed-corpus-mine build` runs **periodically and locally** when new gameplay data is harvested. In CI, `ed-corpus-mine check` validates the committed `empirical_profile.json` envelope/schema without requiring `.local/data/inputs/corpus_cache.db`.
+  - *Stage 4 (Synthesis):* Emit compact (~50–200 KB), anonymized `architecture/reference/data/ed_corpus_miner/empirical_profile.json` (stamping `snapshot_id` + `sha256` into `input_fingerprints`) and `docs/reference/derived/ed_corpus_miner_summary.md`.
+- **CI Rule:** `ed-corpus-mine build` runs **periodically and locally** after `uv run ed-data-sync pull --source corpus_cache`. In CI, `ed-corpus-mine check` validates the committed `empirical_profile.json` envelope/schema without requiring `.local/data/`.
 
 ### 3.3 Pipeline 3: `ed-fidelity-matrix` (Property-to-Event Ranking)
 
@@ -149,7 +149,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
 
 ## 4. Directory Topology Inside `ed-state-client`
 
-Directly instantiating [RFC 0005 Section 5.1](0005_canonical_deterministic_derivation_pipeline_blueprint.md#51-single-pipeline-vs-multi-pipeline-option):
+Directly instantiating [RFC 0005 Section 5.1](0005_canonical_deterministic_derivation_pipeline_blueprint.md#51-single-pipeline-vs-multi-pipeline-option) and [RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md):
 
 ```text
 ed-state-client/
@@ -158,12 +158,13 @@ ed-state-client/
 │   └── ed_state_client/                 # Shipped runtime wheel (ZERO imports from tools/*)
 │       ├── _generated/                  # Optional read-only mutex_groups.py (never hand-edited)
 │       └── core/                        # Hand-written state models, pure reducers, state engine
-├── tools/                               # 5 isolated dev-only workspace packages (never published)
-│   ├── ed-schema-catalog/               # CLI: `ed-schema-catalog`
-│   ├── ed-corpus-miner/                 # CLI: `ed-corpus-mine`
-│   ├── ed-fidelity-matrix/              # CLI: `ed-fidelity-matrix`
-│   ├── ed-mutex-resolver/               # CLI: `ed-mutex-resolve`
-│   └── ed-hydration-mapper/             # CLI: `ed-hydration-map`
+├── tools/                               # Dev-only workspace packages (never published)
+│   ├── ed-data-sync/                    # Staging Controller (RFC 0006) -> CLI: `ed-data-sync`
+│   ├── ed-schema-catalog/               # Pipeline 1 -> CLI: `ed-schema-catalog`
+│   ├── ed-corpus-miner/                 # Pipeline 2 -> CLI: `ed-corpus-mine`
+│   ├── ed-fidelity-matrix/              # Pipeline 3 -> CLI: `ed-fidelity-matrix`
+│   ├── ed-mutex-resolver/               # Pipeline 4 -> CLI: `ed-mutex-resolve`
+│   └── ed-hydration-mapper/             # Pipeline 5 -> CLI: `ed-hydration-map`
 ├── architecture/
 │   └── reference/
 │       └── data/                        # Common Tier-2 canonical JSON root (committed)
@@ -178,9 +179,10 @@ ed-state-client/
 ├── tests/
 │   ├── fixtures/                        # Tiny deterministic JSON fixtures for offline unit tests
 │   └── architecture/                    # Runs all 5 CLI `check` gates + reducer invariant tests
-└── .local/                              # Gitignored! Common Tier-1 local working store
+└── .local/                              # Gitignored! Common Tier-1 staging store (managed by ed-data-sync)
     └── data/
-        ├── inputs/corpus_cache.db       # Read-only harvested corpus copied from ed-integration-smoke
+        ├── manifest.json                # Provenance index of all local snapshots
+        ├── snapshots/corpus_cache/      # Immutable read-only snapshots (`chmod 444`)
         └── cache/                       # Disposable per-pipeline scratch caches
 ```
 
@@ -190,9 +192,10 @@ ed-state-client/
 
 ### 5.1 Local Regeneration Workflow (Non-`main` Branch Only)
 
-1. **Periodic Empirical Refresh (only when new gameplay data is harvested):**
+1. **Stage External Snapshot & Refresh Empirical Profile (only when new gameplay data is harvested):**
    ```bash
-   uv run ed-corpus-mine build --input-db .local/data/inputs/corpus_cache.db
+   uv run ed-data-sync pull --source corpus_cache
+   uv run ed-corpus-mine build
    ```
 2. **Schema & Downstream Derivation (whenever `ed-models`, `empirical_profile.json`, or `rules/*.toml` changes):**
    ```bash
@@ -205,7 +208,7 @@ ed-state-client/
 
 ### 5.2 Offline CI Drift & Invariant Gate (Every PR & `main`)
 
-CI never requires `.local/data/inputs/corpus_cache.db` and never auto-commits. It runs all five read-only verification gates plus standard quality checks:
+CI never runs `ed-data-sync pull`, never requires `.local/data/`, and never auto-commits. It runs all five read-only verification gates plus standard quality checks:
 
 ```bash
 uv run ed-schema-catalog check
@@ -221,13 +224,14 @@ uv run pytest tests/architecture/
 ## 6. Open Decisions for Next Phase (ADR / SDD)
 
 1. **Runtime `_generated/` vs. Test-Only Enforcement for Pipeline 4:** Confirm whether `ed-mutex-resolver` emits `src/ed_state_client/_generated/mutex_groups.py` for direct runtime enforcement, or keeps `mutex_matrix.json` strictly in `architecture/reference/data/` validated by `tests/architecture/`.
-2. **Bootstrap Order:** Implement Layer 1 (`ed-schema-catalog` + `ed-corpus-miner`) first to establish the two frozen foundation JSON artifacts before building Layer 2 (`ed-fidelity-matrix`, `ed-mutex-resolver`, `ed-hydration-mapper`) and `src/ed_state_client/core/`.
+2. **Bootstrap Order:** Implement `ed-data-sync` (RFC 0006) + Layer 1 (`ed-schema-catalog`, `ed-corpus-miner`) first to establish the two frozen foundation JSON artifacts before building Layer 2 (`ed-fidelity-matrix`, `ed-mutex-resolver`, `ed-hydration-mapper`) and `src/ed_state_client/core/`.
 
 ---
 
 ## 7. Related Documents
 
 - [RFC 0005: Canonical Deterministic Derivation Pipeline Architecture (Ur-Blueprint)](0005_canonical_deterministic_derivation_pipeline_blueprint.md)
+- [RFC 0006: Staging & Snapshot Acquisition Controller (`ed-data-sync`)](0006_staging_snapshot_acquisition_and_manifest_controller.md)
 - [Note 0014: Schema-Driven Development](../notes/0014_schema_driven_development_invariants.md)
 - [Note 0015: Build-Time Derivation Pipelines](../notes/0015_build_time_derivation_pipelines_invariants.md)
 - [Note 0016: Pre-Generation & Static Analysis](../notes/0016_pre_generation_and_static_analysis_invariants.md)
