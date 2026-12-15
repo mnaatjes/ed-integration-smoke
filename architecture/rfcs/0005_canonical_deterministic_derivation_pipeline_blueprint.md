@@ -188,6 +188,7 @@ Mutable operational data and version-controlled derived knowledge must never occ
     "corpus_cache": {
       "snapshot_id": "corpus_cache_20261215T013000Z_e5f6a7b8",
       "adapter": "sqlite_backup",
+      "format": "sqlite",
       "sha256": "e5f6a7b8...",
       "row_count": 14820,
       "producer_versions": ["1.1.0"],
@@ -204,7 +205,7 @@ Mutable operational data and version-controlled derived knowledge must never occ
 To guarantee end-to-end bug reproducibility without an extra checkout service, every RFC 0005 pipeline propagates provenance metadata forward like a relay baton:
 
 1. **Stage 1 (`Gate`) Captures & Verifies Evidence:**
-   - When reading a **registered `.local/data/snapshots/` snapshot** (Class 4), Stage 1 verifies its `sha256` against `.local/data/manifest.json` and copies **only the deterministic evidence fields** defined in [RFC 0006 Section 4.1](0006_staging_snapshot_acquisition_and_manifest_controller.md#41-common-snapshot-metadata-parameters-manifestjson-contract) (`snapshot_id`, `source`, `adapter`, `sha256`, `row_count`, `producer_versions`, `min_timestamp_utc`, `max_timestamp_utc`) into `ValidatedInputManifest`. Local-only fields (`origin_path`, `pulled_at_utc`, `relative_path`) are **strictly stripped** so committed artifacts never leak host paths or break determinism.
+   - When reading a **registered `.local/data/snapshots/` snapshot** (Class 4), Stage 1 verifies its `sha256` against `.local/data/manifest.json` and copies **only the deterministic evidence fields** defined in [RFC 0006 Section 4.1](0006_staging_snapshot_acquisition_and_manifest_controller.md#41-common-snapshot-metadata-parameters-manifestjson-contract) (`snapshot_id`, `source`, `adapter`, `format`, `sha256`, `row_count`, `producer_versions`, `min_timestamp_utc`, `max_timestamp_utc`) into `ValidatedInputManifest`. Local-only fields (`origin_uri`, `pulled_at_utc`, `relative_path`, `size_bytes`, `etag`) are **strictly stripped** so committed artifacts never leak host paths or break determinism.
    - When reading an **upstream Tier-2 JSON artifact** (Class 3), Stage 1 computes its `sha256` into `input_fingerprints` **and** inherits (merges) the upstream artifact's `upstream_versions` and `source_evidence` dictionaries. If two upstream artifacts declare conflicting versions for the same upstream package or snapshot, Stage 1 **fails fast**.
    - When reading **declarative rule specs** (Class 2), Stage 1 records each file's `sha256` in `input_fingerprints`.
 2. **Stage 4 (`Synthesizer`) Stamps the Envelope:**
