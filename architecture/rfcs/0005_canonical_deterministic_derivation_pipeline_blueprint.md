@@ -39,7 +39,7 @@ flowchart TD
     end
 
     subgraph OUTPUTS["Derived Artifacts (Read-Only, Never Hand-Edited)"]
-        O1["Machine-Readable Graph\n(architecture/reference/data/*.json)"]
+        O1["Machine-Readable Graph\n(data/derived/*.json)"]
         O2["Human Reference Docs\n(docs/reference/*.md)"]
         O3["Optional Runtime Tables\n(src/<pkg>/_generated/*.py)"]
     end
@@ -120,11 +120,10 @@ A repository may host **one** derivation package (`tools/<pipeline-pkg>/`) or **
 │           ├── resolvers/               # Stage 3: Rule evaluation, scoring, ranking, invariant checks
 │           ├── synthesizer.py           # Stage 4: Pure deterministic byte emitter & `check` diff engine
 │           └── storage/                 # Read-only adapters for registered `.local/data/snapshots/` DBs
-├── architecture/
-│   └── reference/
-│       └── data/                        # Common machine-readable JSON output root (committed)
-│           ├── <pipeline_a>/            # Per-pipeline canonical JSON outputs & snapshots
-│           └── <pipeline_b>/
+├── data/
+│   └── derived/                         # Common machine-readable JSON output root (committed, excluded from wheel)
+│       ├── <pipeline_a>/                # Per-pipeline canonical JSON outputs & snapshots
+│       └── <pipeline_b>/
 ├── docs/
 │   └── reference/
 │       └── derived/                     # Common human-readable Markdown output root (committed)
@@ -152,7 +151,7 @@ A compliant derivation pipeline **never pulls data directly from external reposi
 
 1. **Pinned Upstream Packages / Schemas:** Installed read-only in `.venv` and version-locked against root `pyproject.toml`.
 2. **Versioned Declarative Rule Specs:** Human-authored `.toml` (preferred) or `.yaml` files inside `tools/<pipeline-pkg>/rules/`.
-3. **Frozen Upstream Derivation Artifacts:** Canonical JSON files emitted by another pipeline under `architecture/reference/data/<upstream_pipeline>/`.
+3. **Frozen Upstream Derivation Artifacts:** Canonical JSON files emitted by another pipeline under `data/derived/<upstream_pipeline>/`.
 4. **Registered Immutable Local Snapshots (Periodic Local `build` Only):** Checksummed snapshots under `.local/data/snapshots/<source>/` indexed in `.local/data/manifest.json` and staged by a dedicated Staging Controller ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md)). **Never** required by CI `check` mode.
 
 **Strictly Forbidden Inputs:** Live network/HTTP calls, direct pulls from external repos or live mutable DBs, wall-clock timestamps (`datetime.now()`), unseeded randomness, or unregistered host paths.
@@ -164,12 +163,12 @@ Mutable operational data and version-controlled derived knowledge must never occ
 | Storage Tier | Common Location | Committed to Git? | Access Mode & Format | Purpose |
 | :--- | :--- | :---: | :--- | :--- |
 | **Tier 1: Common Local Staging Store** | `.local/data/manifest.json`, `.local/data/snapshots/<source>/`, & `.local/data/cache/` | **No** (gitignored) | Snapshots are immutable (`chmod 444`) and opened read-only (`file:<path>?mode=ro`); verified via `sha256` in Stage 1. | Isolates heavy binary empirical snapshots staged by [RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md) from Git and from live external writers. |
-| **Tier 2: Common Frozen Artifacts** | `architecture/reference/data/<pipeline_name>/` & `docs/reference/derived/` | **Yes** (read-only) | Canonical sorted JSON & Markdown. | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, docs, or downstream pipelines. |
+| **Tier 2: Common Frozen Artifacts** | `data/derived/<pipeline_name>/` & `docs/reference/derived/` | **Yes** (read-only) | Canonical sorted JSON & Markdown. | Version-stamped, human-diffable outputs consumed by CI gates, architecture tests, docs, or downstream pipelines. |
 | **Tier 3: Shipped Runtime Tables (Optional)** | `src/<runtime_pkg>/_generated/` | **Yes** (read-only) | Minimal typed Python constants. | Tiny, zero-dependency constant tables imported by runtime code when runtime enforcement is needed. |
 
 ### 6.3 Common Machine-Readable Output Location, Envelope, & Lineage Carry-Over
 
-- **Location:** `architecture/reference/data/<pipeline_name>/<artifact>.json`
+- **Location:** `data/derived/<pipeline_name>/<artifact>.json`
 - **Format:** UTF-8 JSON, 2-space indentation, canonically sorted keys (`sort_keys=True`), trailing newline, zero wall-clock timestamps or random IDs.
 - **Standard Envelope Schema:** Every emitted JSON artifact wraps its domain data in the same top-level provenance envelope so tests, humans, and downstream pipelines can inspect lineage uniformly:
 
@@ -181,7 +180,7 @@ Mutable operational data and version-controlled derived knowledge must never occ
     "ed-models": "0.2.1"
   },
   "input_fingerprints": {
-    "architecture/reference/data/ed_corpus_miner/empirical_profile.json": "sha256:...",
+    "data/derived/ed_corpus_miner/empirical_profile.json": "sha256:...",
     "rules/mutex_specs.toml": "sha256:..."
   },
   "source_evidence": {
@@ -234,18 +233,18 @@ When a pipeline discovers **new candidates, unmapped properties, or rule contrad
 
 ## 7. Chaining Multiple Derivation Pipelines
 
-When a repository runs **multiple sibling derivation pipelines** under `tools/*`, external data acquisition is isolated in the **Staging Controller ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md))**, and derivation pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts** in `architecture/reference/data/<pipeline_name>/`:
+When a repository runs **multiple sibling derivation pipelines** under `tools/*`, external data acquisition is isolated in the **Staging Controller ([RFC 0006](0006_staging_snapshot_acquisition_and_manifest_controller.md))**, and derivation pipelines compose cleanly **only through Tier 2 Frozen JSON Artifacts** in `data/derived/<pipeline_name>/`:
 
 ```mermaid
 flowchart LR
     EXT["External Source DB"] -->|"Periodic Sync (RFC 0006)"| SYNC["Staging Controller\n(uv run <sync-cli> pull)"]
     SYNC -->|"Immutable Snapshot + sha256"| DB[".local/data/\nmanifest.json + snapshots/"]
     DB -->|"Registered Snapshot Read"| P1["Pipeline A:\nEmpirical Miner\n(uv run <miner-cli> build)"]
-    P1 -->|"Emits Frozen Snapshot"| F1["architecture/reference/data/<miner>/\nempirical_profile.json\n(Committed, Versioned)"]
+    P1 -->|"Emits Frozen Snapshot"| F1["data/derived/<miner>/\nempirical_profile.json\n(Committed, Versioned)"]
     F1 -->|"Frozen Read-Only Input"| P2["Pipeline B:\nBuild-Time Synthesizer\n(uv run <synth-cli> build | check)"]
     UP["Pinned Upstream Schema"] --> P2
     RU["Curated Rule Specs\n(tools/.../rules/*.toml)"] --> P2
-    P2 -->|"Deterministic Output"| F2["architecture/reference/data/<synth>/\n& docs/reference/derived/"]
+    P2 -->|"Deterministic Output"| F2["data/derived/<synth>/\n& docs/reference/derived/"]
 ```
 
 This decoupling guarantees that:
@@ -264,7 +263,7 @@ Any future RFC or ADR proposing a concrete derivation pipeline must declare comp
 1. **Workspace Package & CLI Name:** Exact `tools/<pipeline-pkg>/` path and `<tool-cli>` subcommands (`build`, `check`, `status`).
 2. **Valid Input Manifest:** Which of the 4 approved local input classes (Section 6.1) the pipeline consumes.
 3. **Stage 1–4 Mapping:** Concrete inputs, IRs, resolution rules, and synthesized outputs for each stage.
-4. **Standard Output & Storage Paths:** Exact paths under `architecture/reference/data/<pipeline_name>/`, `docs/reference/derived/`, optional `src/<runtime_pkg>/_generated/`, and `.local/data/`.
+4. **Standard Output & Storage Paths:** Exact paths under `data/derived/<pipeline_name>/`, `docs/reference/derived/`, optional `src/<runtime_pkg>/_generated/`, and `.local/data/`.
 5. **Human-Verification Trigger:** What discoveries/contradictions surface to the Section 6.5 HITL review gate.
 6. **CI Gate Command:** The exact read-only `uv run <tool-cli> check` command wired into CI and `tests/architecture/`.
 

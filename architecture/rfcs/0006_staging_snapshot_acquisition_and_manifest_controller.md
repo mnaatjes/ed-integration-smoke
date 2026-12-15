@@ -201,7 +201,7 @@ flowchart LR
     EXT["External Source\n(ed-integration-smoke/.local/db/corpus_cache.db)"] -->|"1. SQLite Online Backup (Read-Only)"| SYNC["tools/ed-data-sync/\n(uv run ed-data-sync pull)"]
     SYNC -->|"2. Atomic Immutable Snapshot + sha256"| STG[".local/data/\nmanifest.json + snapshots/corpus_cache/*.db"]
     STG -->|"3. Registered Snapshot Lookup (Read-Only)"| MINE["tools/ed-corpus-miner/\n(uv run ed-corpus-mine build)"]
-    MINE -->|"4. Stamps snapshot_id + sha256"| ART["architecture/reference/data/ed_corpus_miner/\nempirical_profile.json (Committed)"]
+    MINE -->|"4. Stamps snapshot_id + sha256"| ART["data/derived/ed_corpus_miner/\nempirical_profile.json (Committed)"]
 ```
 
 ---

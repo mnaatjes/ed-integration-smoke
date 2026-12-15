@@ -34,7 +34,7 @@ flowchart LR
 2. **One-Way Data Flow:**
    - Downstream packages read the upstream model as an immutable dependency. They never patch, monkey-patch, or fork upstream classes locally.
 3. **Separation of Derived vs. Hand-Written Code:**
-   - Derived artifacts (property-to-event matrices, field maps, state tables) live in dedicated read-only directories (`architecture/reference/data/`, `docs/reference/`, or `src/<pkg>/_generated/`).
+   - Derived artifacts (property-to-event matrices, field maps, state tables) live in dedicated read-only directories (`data/derived/`, `docs/reference/`, or `src/<pkg>/_generated/`).
    - Hand-written business logic (reducers, domain calculations) lives in normal `src/` modules and consumes or is verified against those artifacts.
 
 ---

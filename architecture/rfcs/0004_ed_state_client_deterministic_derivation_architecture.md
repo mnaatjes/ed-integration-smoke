@@ -13,7 +13,7 @@ last_updated_at: "2026-12-15"
 
 Building trustworthy state reducers requires **five distinct derived datasets** — static event schemas, anonymized empirical gameplay statistics, ranked property-to-event fidelity maps, validated mutual-exclusivity (mutex) rules, and companion-snapshot hydration/reset maps.
 
-Rather than collapsing all five concerns into one monolithic script, this RFC instantiates the canonical **Multi-Pipeline `tools/*` Workspace Blueprint** defined in [RFC 0005](0005_canonical_deterministic_derivation_pipeline_blueprint.md). `ed-state-client` composes **five small, isolated, RFC 0005-compliant derivation pipelines** under `tools/`, communicating **only** through frozen, version-stamped Tier-2 JSON artifacts in `architecture/reference/data/`.
+Rather than collapsing all five concerns into one monolithic script, this RFC instantiates the canonical **Multi-Pipeline `tools/*` Workspace Blueprint** defined in [RFC 0005](0005_canonical_deterministic_derivation_pipeline_blueprint.md). `ed-state-client` composes **five small, isolated, RFC 0005-compliant derivation pipelines** under `tools/`, communicating **only** through frozen, version-stamped Tier-2 JSON artifacts in `data/derived/`.
 
 ---
 
@@ -32,8 +32,8 @@ flowchart TD
     end
 
     subgraph FROZEN1["Tier-2 Frozen Foundation JSON"]
-        F1["architecture/reference/data/ed_schema_catalog/\nschema_catalog.json"]
-        F2["architecture/reference/data/ed_corpus_miner/\nempirical_profile.json"]
+        F1["data/derived/ed_schema_catalog/\nschema_catalog.json"]
+        F2["data/derived/ed_corpus_miner/\nempirical_profile.json"]
     end
 
     subgraph TIER2["Layer 2: Resolution Pipelines (100% Offline in CI)"]
@@ -78,11 +78,11 @@ flowchart TD
 
 | # | Pipeline Package (`tools/*`) | Formal CLI | Primary Inputs | JSON Output Path | Docs / Generated Output Path | Why `ed-state-client` Needs It |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `tools/ed-schema-catalog/` | `ed-schema-catalog` | Pinned `ed-models` (AST/types) | `architecture/reference/data/ed_schema_catalog/schema_catalog.json` | `docs/reference/derived/ed_schema_catalog.md` | Single authoritative inventory of every event, field, type, bitmask enum (`StatusFlags`/`StatusFlags2`), inheritance link, and nullability (`T` vs. `T \| None`). |
-| 2 | `tools/ed-corpus-miner/` | `ed-corpus-mine` | Registered `corpus_cache` snapshot from `.local/data/manifest.json` (staged by `ed-data-sync`) | `architecture/reference/data/ed_corpus_miner/empirical_profile.json` | `docs/reference/derived/ed_corpus_miner_summary.md` | Anonymized statistical summary (event cadence, transition sequences, flag co-occurrence counts, field presence rates) with zero raw payloads or personal data. |
-| 3 | `tools/ed-fidelity-matrix/` | `ed-fidelity-matrix` | `schema_catalog.json` + `empirical_profile.json` + `rules/overrides.toml` | `architecture/reference/data/ed_fidelity_matrix/property_event_matrix.json` | `docs/reference/derived/canonical_property_map.md`<br>`docs/reference/derived/ed_fidelity_matrix_review.md` | Ranks **primary** vs. **fallback** writer events per state property and flags `*unmapped*` fields so reducers never collide or silently drift. |
-| 4 | `tools/ed-mutex-resolver/` | `ed-mutex-resolve` | `schema_catalog.json` + `empirical_profile.json` + `rules/mutex_specs.toml` | `architecture/reference/data/ed_mutex_resolver/mutex_matrix.json` | `docs/reference/derived/ed_mutex_resolver_review.md`<br>`src/ed_state_client/_generated/mutex_groups.py` *(optional)* | Validates mutually exclusive state groups (`IN_MAIN_SHIP`/`IN_SRV`/`ON_FOOT`; `DOCKED`/`SUPERCRUISE`) and surfaces empirical contradictions to human review. |
-| 5 | `tools/ed-hydration-mapper/` | `ed-hydration-map` | `schema_catalog.json` + `empirical_profile.json` + `rules/hydration_rules.toml` | `architecture/reference/data/ed_hydration_mapper/snapshot_hydration_map.json` | `docs/reference/derived/snapshot_hydration_map.md` | Maps companion JSON files (`Status.json`, `Cargo.json`, `NavRoute.json`, etc.) to trigger events and lifecycle reset boundaries (`LoadGame`, `Died`, `Shutdown`). |
+| 1 | `tools/ed-schema-catalog/` | `ed-schema-catalog` | Pinned `ed-models` (AST/types) | `data/derived/ed_schema_catalog/schema_catalog.json` | `docs/reference/derived/ed_schema_catalog.md` | Single authoritative inventory of every event, field, type, bitmask enum (`StatusFlags`/`StatusFlags2`), inheritance link, and nullability (`T` vs. `T \| None`). |
+| 2 | `tools/ed-corpus-miner/` | `ed-corpus-mine` | Registered `corpus_cache` snapshot from `.local/data/manifest.json` (staged by `ed-data-sync`) | `data/derived/ed_corpus_miner/empirical_profile.json` | `docs/reference/derived/ed_corpus_miner_summary.md` | Anonymized statistical summary (event cadence, transition sequences, flag co-occurrence counts, field presence rates) with zero raw payloads or personal data. |
+| 3 | `tools/ed-fidelity-matrix/` | `ed-fidelity-matrix` | `schema_catalog.json` + `empirical_profile.json` + `rules/overrides.toml` | `data/derived/ed_fidelity_matrix/property_event_matrix.json` | `docs/reference/derived/canonical_property_map.md`<br>`docs/reference/derived/ed_fidelity_matrix_review.md` | Ranks **primary** vs. **fallback** writer events per state property and flags `*unmapped*` fields so reducers never collide or silently drift. |
+| 4 | `tools/ed-mutex-resolver/` | `ed-mutex-resolve` | `schema_catalog.json` + `empirical_profile.json` + `rules/mutex_specs.toml` | `data/derived/ed_mutex_resolver/mutex_matrix.json` | `docs/reference/derived/ed_mutex_resolver_review.md`<br>`src/ed_state_client/_generated/mutex_groups.py` *(optional)* | Validates mutually exclusive state groups (`IN_MAIN_SHIP`/`IN_SRV`/`ON_FOOT`; `DOCKED`/`SUPERCRUISE`) and surfaces empirical contradictions to human review. |
+| 5 | `tools/ed-hydration-mapper/` | `ed-hydration-map` | `schema_catalog.json` + `empirical_profile.json` + `rules/hydration_rules.toml` | `data/derived/ed_hydration_mapper/snapshot_hydration_map.json` | `docs/reference/derived/snapshot_hydration_map.md` | Maps companion JSON files (`Status.json`, `Cargo.json`, `NavRoute.json`, etc.) to trigger events and lifecycle reset boundaries (`LoadGame`, `Died`, `Shutdown`). |
 
 ---
 
@@ -98,7 +98,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
   - *Stage 1 (Gate):* Verify root `pyproject.toml` `ed-models` pin == installed `.venv` version.
   - *Stage 2 (Extraction):* Pure AST & dataclass reflection over `ed-models` to extract classes, fields, types, **optionality/nullability** (`T` vs. `T | None`), **inheritance & module grouping**, **shared-field candidate writer graphs**, and all **`StatusFlags` (32 bits) / `StatusFlags2` (20 bits)** enum definitions.
   - *Stage 3 (Resolution):* Normalize type representations and verify zero unparseable annotations or missing base classes.
-  - *Stage 4 (Synthesis):* Emit sorted `architecture/reference/data/ed_schema_catalog/schema_catalog.json` and `docs/reference/derived/ed_schema_catalog.md`.
+  - *Stage 4 (Synthesis):* Emit sorted `data/derived/ed_schema_catalog/schema_catalog.json` and `docs/reference/derived/ed_schema_catalog.md`.
 - **HITL Trigger:** Fails or flags if an upstream `ed-models` release introduces unrecognized base types or breaking field removals.
 
 ### 3.2 Pipeline 2: `ed-corpus-miner` (Empirical Gameplay Profiler)
@@ -109,7 +109,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
   - *Stage 1 (Gate):* Resolve target `snapshot_id` (default: active `corpus_cache` in `.local/data/manifest.json`), verify its `sha256` digest matches the manifest, and verify `producer_version` provenance tags.
   - *Stage 2 (Extraction):* Query raw `payload_json` (unhydrated ground truth), event names, timestamps, and raw `Status.json` `Flags`/`Flags2` bitmasks while filtering out control-plane topics (`telemetry.audit`, `telemetry.file_delta`) and exporting zero raw payloads or commander identifiers.
   - *Stage 3 (Resolution):* Compute event frequency/cadence ($\lambda$), median inter-arrival times ($\Delta t$), adjacent event chronology transition counts (e.g., `StartJump -> FSDJump`), `StatusFlags` pairwise co-occurrence matrix, and non-null field presence rates.
-  - *Stage 4 (Synthesis):* Emit compact (~50–200 KB), anonymized `architecture/reference/data/ed_corpus_miner/empirical_profile.json` (stamping `snapshot_id` + `sha256` into `input_fingerprints`) and `docs/reference/derived/ed_corpus_miner_summary.md`.
+  - *Stage 4 (Synthesis):* Emit compact (~50–200 KB), anonymized `data/derived/ed_corpus_miner/empirical_profile.json` (stamping `snapshot_id` + `sha256` into `input_fingerprints`) and `docs/reference/derived/ed_corpus_miner_summary.md`.
 - **CI Rule:** `ed-corpus-mine build` runs **periodically and locally** after `uv run ed-data-sync pull --source corpus_cache`. In CI, `ed-corpus-mine check` validates the committed `empirical_profile.json` envelope/schema without requiring `.local/data/`.
 
 ### 3.3 Pipeline 3: `ed-fidelity-matrix` (Property-to-Event Ranking)
@@ -120,7 +120,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
   - *Stage 1 (Gate):* Verify `schema_catalog.json` matches pinned `ed-models` version and fingerprint `empirical_profile.json` + `overrides.toml`.
   - *Stage 2 (Extraction):* Load candidate writer graphs and nullability from `schema_catalog.json`, plus cadence and field-presence rates from `empirical_profile.json`.
   - *Stage 3 (Resolution):* **Score and rank** candidate writer events per state property into **primary** vs. **fallback** sources (combining nullability, empirical cadence, field presence, and explicit overrides); flag `*unmapped*` properties.
-  - *Stage 4 (Synthesis):* Emit `architecture/reference/data/ed_fidelity_matrix/property_event_matrix.json` and `docs/reference/derived/canonical_property_map.md`.
+  - *Stage 4 (Synthesis):* Emit `data/derived/ed_fidelity_matrix/property_event_matrix.json` and `docs/reference/derived/canonical_property_map.md`.
 - **HITL Trigger:** Surfaces newly discovered properties or ranking shifts between releases in `docs/reference/derived/ed_fidelity_matrix_review.md` for PR review.
 
 ### 3.4 Pipeline 4: `ed-mutex-resolver` (Mutual-Exclusivity & Clearing Invariants)
@@ -131,7 +131,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
   - *Stage 1 (Gate):* Verify upstream artifact versions and parse `rules/mutex_specs.toml`.
   - *Stage 2 (Extraction):* Load `StatusFlags` / `StatusFlags2` bitmasks from `schema_catalog.json` and observed pairwise co-occurrence counts from `empirical_profile.json`.
   - *Stage 3 (Resolution):* Validate every declared mutex group against `ed-models` flag names, cross-check against empirical co-occurrence (flagging any **contradiction** where two supposedly mutually exclusive flags appeared together in real gameplay), and list zero-co-occurrence pairs as **candidate** mutexes.
-  - *Stage 4 (Synthesis):* Emit `architecture/reference/data/ed_mutex_resolver/mutex_matrix.json`, `docs/reference/derived/ed_mutex_resolver_review.md`, and (optionally) `src/ed_state_client/_generated/mutex_groups.py`.
+  - *Stage 4 (Synthesis):* Emit `data/derived/ed_mutex_resolver/mutex_matrix.json`, `docs/reference/derived/ed_mutex_resolver_review.md`, and (optionally) `src/ed_state_client/_generated/mutex_groups.py`.
 - **HITL Trigger:** Never auto-edits `rules/mutex_specs.toml`. Contradictions fail the gate immediately; new candidate mutexes are listed in the review report for deliberate human curation.
 
 ### 3.5 Pipeline 5: `ed-hydration-mapper` (Companion Snapshot & Lifecycle Reset Map)
@@ -142,7 +142,7 @@ Every pipeline below strictly implements [RFC 0005](0005_canonical_deterministic
   - *Stage 1 (Gate):* Verify upstream artifact versions and parse `rules/hydration_rules.toml`.
   - *Stage 2 (Extraction):* Load companion snapshot models (`Status`, `Cargo`, `Market`, `ModulesInfo`, `NavRoute`, `Outfitting`, `Shipyard`, `ShipLocker`, `Backpack`) and lifecycle events (`LoadGame`, `Died`, `Shutdown`, `Resurrect`, `ShipyardSwap`, `Embark`, `Disembark`) from `schema_catalog.json`, plus empirical transition sequences from `empirical_profile.json`.
   - *Stage 3 (Resolution):* Map each companion snapshot file to its journal trigger events, target state slice, and cold-start hydration order; bind lifecycle reset boundaries to the exact transient state slices they must clear.
-  - *Stage 4 (Synthesis):* Emit `architecture/reference/data/ed_hydration_mapper/snapshot_hydration_map.json` and `docs/reference/derived/snapshot_hydration_map.md`.
+  - *Stage 4 (Synthesis):* Emit `data/derived/ed_hydration_mapper/snapshot_hydration_map.json` and `docs/reference/derived/snapshot_hydration_map.md`.
 - **HITL Trigger:** Surfaces unmapped companion snapshots or observed journal-to-snapshot pairs missing from `hydration_rules.toml`.
 
 ---
@@ -166,19 +166,18 @@ ed-state-client/
 │   ├── ed-fidelity-matrix/              # Pipeline 3 -> CLI: `ed-fidelity-matrix`
 │   ├── ed-mutex-resolver/               # Pipeline 4 -> CLI: `ed-mutex-resolve`
 │   └── ed-hydration-mapper/             # Pipeline 5 -> CLI: `ed-hydration-map`
-├── architecture/
-│   └── reference/
-│       └── data/                        # Common Tier-2 canonical JSON root (committed, read-only)
-│           ├── ed_schema_catalog/
-│           │   └── schema_catalog.json
-│           ├── ed_corpus_miner/
-│           │   └── empirical_profile.json
-│           ├── ed_fidelity_matrix/
-│           │   └── property_event_matrix.json
-│           ├── ed_mutex_resolver/
-│           │   └── mutex_matrix.json
-│           └── ed_hydration_mapper/
-│               └── snapshot_hydration_map.json
+├── data/
+│   └── derived/                         # Common Tier-2 canonical JSON root (committed, read-only, excluded from wheel)
+│       ├── ed_schema_catalog/
+│       │   └── schema_catalog.json
+│       ├── ed_corpus_miner/
+│       │   └── empirical_profile.json
+│       ├── ed_fidelity_matrix/
+│       │   └── property_event_matrix.json
+│       ├── ed_mutex_resolver/
+│       │   └── mutex_matrix.json
+│       └── ed_hydration_mapper/
+│           └── snapshot_hydration_map.json
 ├── docs/
 │   └── reference/
 │       └── derived/                     # Common Tier-2 Markdown output root (committed, read-only)
@@ -202,14 +201,14 @@ ed-state-client/
 
 Every tool under `tools/*` writes **only** to its explicitly assigned output paths below — never into another pipeline's directory or into hand-written `src/ed_state_client/core/`:
 
-| Tool / Pipeline | Tier-1 Local Output (`.local/data/` — Gitignored) | Tier-2 Machine-Readable JSON (`architecture/reference/data/`) | Tier-2 Human-Readable Markdown (`docs/reference/derived/`) | Tier-3 Runtime Lookup (`src/ed_state_client/_generated/`) |
+| Tool / Pipeline | Tier-1 Local Output (`.local/data/` — Gitignored) | Tier-2 Machine-Readable JSON (`data/derived/`) | Tier-2 Human-Readable Markdown (`docs/reference/derived/`) | Tier-3 Runtime Lookup (`src/ed_state_client/_generated/`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **`ed-data-sync`** *(Staging)* | `.local/data/manifest.json` + `.local/data/snapshots/<source>/*` | *(none)* | *(none)* | *(none)* |
-| **1. `ed-schema-catalog`** | *(none)* | `architecture/reference/data/ed_schema_catalog/schema_catalog.json` | `docs/reference/derived/ed_schema_catalog.md` | *(none)* |
-| **2. `ed-corpus-miner`** | *(optional disposable cache: `.local/data/cache/ed_corpus_miner.db`)* | `architecture/reference/data/ed_corpus_miner/empirical_profile.json` | `docs/reference/derived/ed_corpus_miner_summary.md` | *(none)* |
-| **3. `ed-fidelity-matrix`** | *(none)* | `architecture/reference/data/ed_fidelity_matrix/property_event_matrix.json` | `docs/reference/derived/canonical_property_map.md` + `docs/reference/derived/ed_fidelity_matrix_review.md` | *(none)* |
-| **4. `ed-mutex-resolver`** | *(none)* | `architecture/reference/data/ed_mutex_resolver/mutex_matrix.json` | `docs/reference/derived/ed_mutex_resolver_review.md` | `src/ed_state_client/_generated/mutex_groups.py` *(optional — see Section 6)* |
-| **5. `ed-hydration-mapper`** | *(none)* | `architecture/reference/data/ed_hydration_mapper/snapshot_hydration_map.json` | `docs/reference/derived/snapshot_hydration_map.md` | *(none)* |
+| **1. `ed-schema-catalog`** | *(none)* | `data/derived/ed_schema_catalog/schema_catalog.json` | `docs/reference/derived/ed_schema_catalog.md` | *(none)* |
+| **2. `ed-corpus-miner`** | *(optional disposable cache: `.local/data/cache/ed_corpus_miner.db`)* | `data/derived/ed_corpus_miner/empirical_profile.json` | `docs/reference/derived/ed_corpus_miner_summary.md` | *(none)* |
+| **3. `ed-fidelity-matrix`** | *(none)* | `data/derived/ed_fidelity_matrix/property_event_matrix.json` | `docs/reference/derived/canonical_property_map.md` + `docs/reference/derived/ed_fidelity_matrix_review.md` | *(none)* |
+| **4. `ed-mutex-resolver`** | *(none)* | `data/derived/ed_mutex_resolver/mutex_matrix.json` | `docs/reference/derived/ed_mutex_resolver_review.md` | `src/ed_state_client/_generated/mutex_groups.py` *(optional — see Section 6)* |
+| **5. `ed-hydration-mapper`** | *(none)* | `data/derived/ed_hydration_mapper/snapshot_hydration_map.json` | `docs/reference/derived/snapshot_hydration_map.md` | *(none)* |
 
 ---
 
@@ -248,7 +247,7 @@ uv run pytest tests/architecture/
 
 ## 6. Open Decisions for Next Phase (ADR / SDD)
 
-1. **Runtime `_generated/` vs. Test-Only Enforcement for Pipeline 4:** Confirm whether `ed-mutex-resolver` emits `src/ed_state_client/_generated/mutex_groups.py` for direct runtime enforcement, or keeps `mutex_matrix.json` strictly in `architecture/reference/data/` validated by `tests/architecture/`.
+1. **Runtime `_generated/` vs. Test-Only Enforcement for Pipeline 4:** Confirm whether `ed-mutex-resolver` emits `src/ed_state_client/_generated/mutex_groups.py` for direct runtime enforcement, or keeps `mutex_matrix.json` strictly in `data/derived/` validated by `tests/architecture/`.
 2. **Bootstrap Order:** Implement `ed-data-sync` (RFC 0006) + Layer 1 (`ed-schema-catalog`, `ed-corpus-miner`) first to establish the two frozen foundation JSON artifacts before building Layer 2 (`ed-fidelity-matrix`, `ed-mutex-resolver`, `ed-hydration-mapper`) and `src/ed_state_client/core/`.
 
 ---

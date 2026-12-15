@@ -91,7 +91,7 @@ Naming a folder `scripts/lib/` is a common habit from legacy shell repositories,
 
 1. **Local Working Databases (`.local/data/` — gitignored):**
    - Large or mutable SQLite databases (e.g., harvested `corpus_cache.db` copied from `ed-integration-smoke` or local analysis caches) live under `.local/data/` and are **never committed to Git**.
-2. **Versioned Golden Snapshots (`architecture/reference/data/` or `tests/fixtures/`):**
+2. **Versioned Golden Snapshots (`data/derived/` or `tests/fixtures/`):**
    - Small, deterministic, **plain-text JSON** summaries (e.g., `empirical_cadence_snapshot.json`, `property_event_matrix.v0.2.1.json`) that CI needs for offline `check` runs are committed in Git so every change is diffable in PRs.
 
 ### 5.4 Example Topology A — Named Subpackage (`scripts/pipeline/`)
@@ -117,13 +117,13 @@ ed-state-client/
 │       │   └── corpus_reader.py         # Read-only SQLite reader for optional local corpus DB
 │       ├── scorer.py                    # Deterministic fidelity & priority ranking
 │       └── synthesizer.py               # Emits sorted JSON, Markdown, and optional _generated/ files
-├── architecture/
-│   └── reference/
-│       └── data/
-│           └── property_event_matrix.json   # Committed, version-stamped, diffable JSON artifact
+├── data/
+│   └── derived/
+│       └── property_event_matrix.json   # Committed, version-stamped, diffable JSON artifact
 ├── docs/
 │   └── reference/
-│       └── canonical_property_map.md        # Committed human-readable reference table
+│       └── derived/
+│           └── canonical_property_map.md    # Committed human-readable reference table
 ├── tests/
 │   ├── fixtures/                        # Tiny deterministic JSON fixtures for offline CI
 │   └── architecture/
@@ -139,7 +139,7 @@ Because the derivation pipeline should be **self-contained and operated exclusiv
 
 ```text
 ed-state-client/
-├── pyproject.toml                       # [tool.uv.workspace] members = ["tools/ed-state-derivation"]
+├── pyproject.toml                       # [tool.uv.workspace] members = ["tools/*"]
 ├── src/
 │   └── ed_state_client/                 # Shipped runtime wheel (100% isolated from tools/)
 ├── tools/
@@ -150,11 +150,11 @@ ed-state-client/
 │               ├── cli.py               # `uv run ed-state-derive build | check | status`
 │               ├── version_validator.py # Gate: root pyproject.toml == installed ed-models
 │               ├── analyzers/           # AST inspector, mutex validator
-│               ├── storage/             # SQLite corpus adapter (reads .local/data/*.db)
+│               ├── storage/             # SQLite corpus adapter (reads .local/data/snapshots/)
 │               └── synthesizer.py       # Deterministic artifact emitter
-├── architecture/reference/data/         # Committed JSON artifacts
-├── docs/reference/                      # Committed Markdown tables
-└── .local/data/                         # Gitignored local SQLite databases
+├── data/derived/                        # Committed JSON artifacts (excluded from wheel)
+├── docs/reference/derived/              # Committed Markdown tables
+└── .local/data/                         # Gitignored local SQLite snapshots & manifest.json
 ```
 
 **Adopted Standard for `ed-state-client`:** Use **Topology B (`tools/ed-state-derivation/`)** from day one so all derivation operations are formally encapsulated behind `uv run ed-state-derive <command>` without shipping dev tooling in the published `ed-state-client` wheel.
