@@ -202,7 +202,6 @@ async def run_game_state_worker(
                         state_updates=state_updates,
                         sequence=st.sequence,
                         process_state=st.process.state,
-                        is_running=st.process.is_running,
                         star_system=st.location.star_system or "",
                         ship_type=st.ship.ship_type or "",
                     )
