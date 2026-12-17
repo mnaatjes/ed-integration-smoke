@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.table import Table
 
 from exobio_scout import __version__
-from exobio_scout.adapters import EdsmSystemLookupAdapter
+from exobio_scout.adapters import build_lookup_adapter
 from exobio_scout.gates import run_gate1, run_gate2
 from exobio_scout.history_store import record_observation
 
@@ -18,10 +18,16 @@ def main() -> int:
     parser.add_argument("--star-class", default="F", help="Primary star class (e.g. F, G, K, M)")
     parser.add_argument("--body-count", type=int, default=None, help="Pre-FSS honk BodyCount")
     parser.add_argument("--threshold", type=float, default=0.25, help="Min P(bio) threshold for FSS")
+    parser.add_argument(
+        "--provider",
+        default="chain",
+        choices=["chain", "edsm", "spansh", "inara"],
+        help="Lookup provider (default: chain)",
+    )
     args = parser.parse_args()
 
     console = Console()
-    g1 = run_gate1(args.system, EdsmSystemLookupAdapter())
+    g1 = run_gate1(args.system, build_lookup_adapter(args.provider))
     g2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)
 
     run_id = record_observation(

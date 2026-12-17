@@ -12,9 +12,12 @@ class SystemDiscoveryInfo:
     is_known: bool
     primary_star_type: str | None
     known_body_count: int
+    source: str = "unknown"
 
 
 class SystemLookupPort(Protocol):
     """Driven port for resolving system discovery and body count."""
+
+    provider_name: str
 
     def lookup_system(self, system_name: str) -> SystemDiscoveryInfo: ...

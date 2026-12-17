@@ -7,7 +7,11 @@ import argparse
 from rich.console import Console
 from rich.table import Table
 
-from exobio_scout.adapters import EdsmSystemLookupAdapter
+from exobio_scout.adapters import (
+    EdsmSystemLookupAdapter,
+    InaraSystemLookupAdapter,
+    SpanshSystemLookupAdapter,
+)
 from exobio_scout.gates import run_gate1, run_gate2, run_gate3
 
 
@@ -30,14 +34,20 @@ def main() -> int:
     table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 2), header_style="dim")
 
     if args.gate == "gate1":
-        res1 = run_gate1(args.system, EdsmSystemLookupAdapter())
-        table.add_column("Field", style="bold cyan")
-        table.add_column("Value", style="white")
-        table.add_row("System", res1.system_name)
-        table.add_row("Known (EDSM)", str(res1.is_known))
-        table.add_row("Primary Star", str(res1.primary_star_type or "Unknown"))
-        table.add_row("Known Bodies", str(res1.known_body_count))
-        console.print("[bold cyan]Gate 1 — System Discovery[/bold cyan]")
+        table.add_column("API Provider", style="bold cyan")
+        table.add_column("Status", style="white")
+        table.add_column("Primary Star", style="dim")
+        table.add_column("Known Bodies", justify="right", style="yellow")
+        for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter(), InaraSystemLookupAdapter()):
+            res1 = run_gate1(args.system, adapter)
+            status = "[bold green]Known[/bold green]" if res1.is_known else "[dim]Undiscovered[/dim]"
+            table.add_row(
+                adapter.provider_name.upper(),
+                status,
+                str(res1.primary_star_type or "Unknown"),
+                str(res1.known_body_count),
+            )
+        console.print(f"[bold cyan]Gate 1 — System Discovery ({args.system})[/bold cyan]")
         console.print(table)
     elif args.gate == "gate2":
         res2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)

@@ -1,45 +1,31 @@
-"""EDSM driven adapter implementing SystemLookupPort."""
+"""Pluggable third-party API adapters for exobio_scout."""
 
 from __future__ import annotations
 
-import json
-import urllib.parse
-import urllib.request
-
-from exobio_scout.ports import SystemDiscoveryInfo
-
-EDSM_SYSTEM_URL = "https://www.edsm.net/api-v1/system"
-EDSM_BODIES_URL = "https://www.edsm.net/api-v1/system/bodies"
+from exobio_scout.adapters.chain import FallbackChainLookupAdapter
+from exobio_scout.adapters.edsm import EdsmSystemLookupAdapter
+from exobio_scout.adapters.inara import InaraSystemLookupAdapter
+from exobio_scout.adapters.spansh import SpanshSystemLookupAdapter
+from exobio_scout.ports import SystemLookupPort
 
 
-class EdsmSystemLookupAdapter:
-    """Queries EDSM for system discovery and known body count."""
+def build_lookup_adapter(provider: str = "chain") -> SystemLookupPort:
+    """Factory returning a SystemLookupPort for 'chain', 'edsm', 'spansh', or 'inara'."""
+    if provider == "edsm":
+        return EdsmSystemLookupAdapter()
+    if provider == "spansh":
+        return SpanshSystemLookupAdapter()
+    if provider == "inara":
+        return InaraSystemLookupAdapter()
+    return FallbackChainLookupAdapter(
+        [EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter(), InaraSystemLookupAdapter()]
+    )
 
-    def lookup_system(self, system_name: str) -> SystemDiscoveryInfo:
-        is_known = False
-        star_type: str | None = None
-        body_count = 0
-        try:
-            q = urllib.parse.urlencode({"systemName": system_name, "showPrimaryStar": 1})
-            req = urllib.request.Request(f"{EDSM_SYSTEM_URL}?{q}", headers={"User-Agent": "exobio-scout/0.1.0"})
-            data = json.loads(urllib.request.urlopen(req, timeout=8.0).read().decode("utf-8"))
-            if isinstance(data, dict) and data.get("name"):
-                is_known = True
-                star_type = (data.get("primaryStar") or {}).get("type")
-        except Exception:
-            pass
-        if is_known:
-            try:
-                q = urllib.parse.urlencode({"systemName": system_name})
-                req = urllib.request.Request(f"{EDSM_BODIES_URL}?{q}", headers={"User-Agent": "exobio-scout/0.1.0"})
-                bdata = json.loads(urllib.request.urlopen(req, timeout=8.0).read().decode("utf-8"))
-                if isinstance(bdata, dict) and isinstance(bdata.get("bodies"), list):
-                    body_count = len(bdata["bodies"])
-            except Exception:
-                pass
-        return SystemDiscoveryInfo(
-            system_name=system_name,
-            is_known=is_known,
-            primary_star_type=star_type,
-            known_body_count=body_count,
-        )
+
+__all__ = [
+    "EdsmSystemLookupAdapter",
+    "FallbackChainLookupAdapter",
+    "InaraSystemLookupAdapter",
+    "SpanshSystemLookupAdapter",
+    "build_lookup_adapter",
+]
