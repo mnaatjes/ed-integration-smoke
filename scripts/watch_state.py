@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from typing import Annotated
 
 import typer
-from ed_client_core import HydratedStream
+from ed_client_core import HydratedStream, hydrate_frame
 from ed_event_client import GameProcessEvent, StreamConfig, create_event_client
 from ed_models import JournalEvent, StatusTelemetry
 from ed_state_client import GameState, create_state_client
+from ed_transport import create_async_transport_client
 from rich.console import Console, Group
 from rich.live import Live
 from rich.table import Table
@@ -99,12 +101,34 @@ async def run_watch(
     seen = 0
     last_event = "waiting..."
 
-    # Hydrate initial host game process state via REST before opening SSE stream
+    # Hydrate initial host game process state + recent journal history via REST before SSE connect
     async with HydratedStream(config) as bootstrap_stream:
         initial_proc = await bootstrap_stream.get_game_process_status()
         if initial_proc is not None:
             last_event = f"GameProcessEvent({initial_proc.state})"
             state_client.apply(initial_proc)
+
+    headers = {"Authorization": f"Bearer {api_key}", "X-API-Key": api_key} if api_key else None
+    async with create_async_transport_client(default_headers=headers) as http_client:
+        history_url = f"{base_url.rstrip('/')}/api/v1/events/query"
+        resp = await http_client.get_async(
+            history_url,
+            params={"topic": "telemetry.journal", "limit": "200", "order": "desc"},
+        )
+        if resp.is_success:
+            try:
+                rows = json.loads(resp.text)
+            except json.JSONDecodeError:
+                rows = []
+            if isinstance(rows, list):
+                for row in reversed(rows):
+                    if not isinstance(row, dict):
+                        continue
+                    hydrated = hydrate_frame(row)
+                    if hydrated is not None:
+                        seen += 1
+                        last_event = f"bootstrap:{type(hydrated).__name__}"
+                        state_client.apply(hydrated)
 
     with Live(
         render_state_view(
