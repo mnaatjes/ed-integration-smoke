@@ -8,13 +8,14 @@ from rich.table import Table
 
 from exobio_scout import __version__
 from exobio_scout.adapters import build_lookup_adapter
+from exobio_scout.adapters.telemetry import resolve_current_system
 from exobio_scout.gates import run_gate1, run_gate2
 from exobio_scout.history_store import record_observation
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="exobio_scout", description="Staged-gate exobiology scout")
-    parser.add_argument("--system", required=True, help="Target star system name")
+    parser.add_argument("--system", default=None, help="Target star system (auto-resolved if omitted)")
     parser.add_argument("--star-class", default="F", help="Primary star class (e.g. F, G, K, M)")
     parser.add_argument("--body-count", type=int, default=None, help="Pre-FSS honk BodyCount")
     parser.add_argument("--threshold", type=float, default=0.25, help="Min P(bio) threshold for FSS")
@@ -27,12 +28,13 @@ def main() -> int:
     args = parser.parse_args()
 
     console = Console()
-    g1 = run_gate1(args.system, build_lookup_adapter(args.provider))
+    system_name = args.system or resolve_current_system()
+    g1 = run_gate1(system_name, build_lookup_adapter(args.provider))
     g2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)
 
     run_id = record_observation(
         tool_version=__version__,
-        system_name=args.system,
+        system_name=system_name,
         star_class=g2.star_class,
         body_count=args.body_count,
         is_known_edsm=g1.is_known,
@@ -47,7 +49,7 @@ def main() -> int:
     table.add_row("Gate 2 (Pre-FSS)", f"star_class={g2.star_class}  P(bio)={g2.probability:.1%}  -> {rec}")
     table.add_row("History", f"Recorded observation #{run_id} (v{__version__}) to data/edsm/exobio_history.db")
 
-    console.print(f"[bold cyan]Exobio Scout v{__version__}[/bold cyan] — [bold]{args.system}[/bold]")
+    console.print(f"[bold cyan]Exobio Scout v{__version__}[/bold cyan] — [bold]{system_name}[/bold]")
     console.print(table)
     return 0
 

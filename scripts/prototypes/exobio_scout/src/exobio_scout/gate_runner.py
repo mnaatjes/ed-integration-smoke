@@ -12,13 +12,14 @@ from exobio_scout.adapters import (
     InaraSystemLookupAdapter,
     SpanshSystemLookupAdapter,
 )
+from exobio_scout.adapters.telemetry import resolve_current_system
 from exobio_scout.gates import run_gate1, run_gate2, run_gate3
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="exobio_gate_test", description="Test individual exobio_scout gates")
     parser.add_argument("--gate", required=True, choices=["gate1", "gate2", "gate3"], help="Gate to test")
-    parser.add_argument("--system", default="Synuefe RA-Q b11-1", help="System name (gate1)")
+    parser.add_argument("--system", default=None, help="System name (auto-resolved if omitted)")
     parser.add_argument("--star-class", default="F", help="Primary star class (gate2)")
     parser.add_argument("--body-count", type=int, default=None, help="Body count (gate2)")
     parser.add_argument("--threshold", type=float, default=0.25, help="Min P(bio) threshold (gate2)")
@@ -34,12 +35,13 @@ def main() -> int:
     table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 2), header_style="dim")
 
     if args.gate == "gate1":
+        system_name = args.system or resolve_current_system()
         table.add_column("API Provider", style="bold cyan")
         table.add_column("Status", style="white")
         table.add_column("Primary Star", style="dim")
         table.add_column("Known Bodies", justify="right", style="yellow")
         for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter(), InaraSystemLookupAdapter()):
-            res1 = run_gate1(args.system, adapter)
+            res1 = run_gate1(system_name, adapter)
             status = "[bold green]Known[/bold green]" if res1.is_known else "[dim]Undiscovered[/dim]"
             table.add_row(
                 adapter.provider_name.upper(),
@@ -47,7 +49,7 @@ def main() -> int:
                 str(res1.primary_star_type or "Unknown"),
                 str(res1.known_body_count),
             )
-        console.print(f"[bold cyan]Gate 1 — System Discovery ({args.system})[/bold cyan]")
+        console.print(f"[bold cyan]Gate 1 — System Discovery ({system_name})[/bold cyan]")
         console.print(table)
     elif args.gate == "gate2":
         res2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)
