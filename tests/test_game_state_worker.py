@@ -35,7 +35,7 @@ def test_smoke_registry_registers_game_state_worker() -> None:
     default_names = {w.name for w in select_workers(registry, profile="default")}
     state_names = {w.name for w in select_workers(registry, profile="state")}
     assert "game_state_worker" in default_names
-    assert state_names == {"game_state_worker"}
+    assert state_names == {"game_state_worker", "reducer_audit_worker"}
 
 
 @pytest.mark.asyncio

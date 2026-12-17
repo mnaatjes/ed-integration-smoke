@@ -143,6 +143,20 @@ class DiagnosticsStore:
                     ON diagnostic_anomalies(session_id);
                 CREATE INDEX IF NOT EXISTS idx_anomalies_category
                     ON diagnostic_anomalies(category);
+                CREATE TABLE IF NOT EXISTS reducer_variances (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ed_state_client_version TEXT NOT NULL,
+                    event_timestamp TEXT NOT NULL,
+                    event_name TEXT NOT NULL,
+                    reducer_name TEXT NOT NULL,
+                    property_name TEXT NOT NULL,
+                    candidate_value TEXT,
+                    reducer_value TEXT,
+                    has_variance INTEGER NOT NULL,
+                    variance_type TEXT,
+                    guard_context_json TEXT,
+                    recorded_at TEXT NOT NULL
+                );
                 """
             )
             self._conn.execute("PRAGMA user_version = 1;")
@@ -175,6 +189,20 @@ class DiagnosticsStore:
                     ON hydrated_observations(event_name);
                 CREATE INDEX IF NOT EXISTS idx_obs_fallback
                     ON hydrated_observations(is_generic_fallback);
+                CREATE TABLE IF NOT EXISTS reducer_variances (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ed_state_client_version TEXT NOT NULL,
+                    event_timestamp TEXT NOT NULL,
+                    event_name TEXT NOT NULL,
+                    reducer_name TEXT NOT NULL,
+                    property_name TEXT NOT NULL,
+                    candidate_value TEXT,
+                    reducer_value TEXT,
+                    has_variance INTEGER NOT NULL,
+                    variance_type TEXT,
+                    guard_context_json TEXT,
+                    recorded_at TEXT NOT NULL
+                );
                 """
             )
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION};")
@@ -475,3 +503,37 @@ class DiagnosticsStore:
 
         self._conn.commit()
         return deleted
+
+    def record_reducer_variances(self, rows: list[tuple[Any, ...]]) -> None:
+        """Insert audited reducer variance rows into diagnostics.db."""
+        if not rows:
+            return
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS reducer_variances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ed_state_client_version TEXT NOT NULL,
+                event_timestamp TEXT NOT NULL,
+                event_name TEXT NOT NULL,
+                reducer_name TEXT NOT NULL,
+                property_name TEXT NOT NULL,
+                candidate_value TEXT,
+                reducer_value TEXT,
+                has_variance INTEGER NOT NULL,
+                variance_type TEXT,
+                guard_context_json TEXT,
+                recorded_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.executemany(
+            """
+            INSERT INTO reducer_variances (
+                ed_state_client_version, event_timestamp, event_name,
+                reducer_name, property_name, candidate_value, reducer_value,
+                has_variance, variance_type, guard_context_json, recorded_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+        self._conn.commit()

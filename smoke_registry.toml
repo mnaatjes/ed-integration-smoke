@@ -52,3 +52,14 @@ args = [
     "--telemetry-version", "{telemetry_version}",
 ]
 restart_on_failure = true
+
+[[workers]]
+name = "reducer_audit_worker"
+module = "ed_smoke_harness.workers.reducer_audit_worker"
+enabled = true
+profiles = ["harvest", "default", "state"]
+args = [
+    "--db-path", "{db_dir}/diagnostics.db",
+    "--corpus-db", "{db_dir}/corpus_cache.db",
+]
+restart_on_failure = false
