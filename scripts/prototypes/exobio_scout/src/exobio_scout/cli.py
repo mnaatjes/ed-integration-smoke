@@ -22,7 +22,7 @@ def main() -> int:
     parser.add_argument(
         "--provider",
         default="chain",
-        choices=["chain", "edsm", "spansh", "inara"],
+        choices=["chain", "edsm", "spansh"],
         help="Lookup provider (default: chain)",
     )
     args = parser.parse_args()

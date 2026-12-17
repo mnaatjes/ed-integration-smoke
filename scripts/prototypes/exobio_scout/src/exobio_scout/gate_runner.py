@@ -1,84 +1,184 @@
-"""Standalone CLI for testing individual exobio_scout gates."""
+"""Standalone CLI for testing individual exobio_scout gates and filters."""
 
 from __future__ import annotations
 
 import argparse
+from typing import Any, Callable
 
 from rich.console import Console
+from rich.live import Live
+from rich.rule import Rule
 from rich.table import Table
+from rich.text import Text
 
 from exobio_scout.adapters import (
     EdsmSystemLookupAdapter,
-    InaraSystemLookupAdapter,
     SpanshSystemLookupAdapter,
 )
 from exobio_scout.adapters.telemetry import resolve_current_system
-from exobio_scout.gates import run_gate1, run_gate2, run_gate3
+from exobio_scout.gates import run_gate1
+
+
+def _render_tasks(tasks: list[tuple[str, str]]) -> Text:
+    lines = []
+    for label, state in tasks:
+        if state == "done":
+            lines.append(f"[dim]✓ {label}[/dim]")
+        elif state == "running":
+            lines.append(f"[yellow]●[/yellow] [white]{label}[/white]")
+        else:
+            lines.append(f"[dim]○ {label}[/dim]")
+    return Text.from_markup("\n".join(lines))
+
+
+def _run_known_in_apis(args: argparse.Namespace, tick: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+    if tick:
+        tick("Resolving current system", "running")
+    system_name = args.system or resolve_current_system()
+    if tick:
+        tick("Resolving current system", "done")
+    adapters = (
+        EdsmSystemLookupAdapter(),
+        SpanshSystemLookupAdapter(),
+    )
+    out: dict[str, Any] = {"system": system_name}
+    for adapter in adapters:
+        label = f"Querying {adapter.provider_name.upper()} API"
+        if tick:
+            tick(label, "running")
+        res = run_gate1(system_name, adapter)
+        out[adapter.provider_name] = "Known" if res.is_known else "Undiscovered"
+        if tick:
+            tick(label, "done")
+    return out
+
+
+def _run_body_count_coverage(args: argparse.Namespace, tick: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+    if tick:
+        tick("Resolving current system", "running")
+    system_name = args.system or resolve_current_system()
+    if tick:
+        tick("Resolving current system", "done")
+    out: dict[str, Any] = {"system": system_name}
+    for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter()):
+        label = f"Checking {adapter.provider_name.upper()} body count"
+        if tick:
+            tick(label, "running")
+        res = run_gate1(system_name, adapter)
+        out[adapter.provider_name] = res.known_body_count
+        if tick:
+            tick(label, "done")
+    return out
+
+
+def _run_primary_star_type(args: argparse.Namespace, tick: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+    if tick:
+        tick("Resolving current system", "running")
+    system_name = args.system or resolve_current_system()
+    if tick:
+        tick("Resolving current system", "done")
+    out: dict[str, Any] = {"system": system_name}
+    for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter()):
+        label = f"Checking {adapter.provider_name.upper()} primary star"
+        if tick:
+            tick(label, "running")
+        res = run_gate1(system_name, adapter)
+        out[adapter.provider_name] = res.primary_star_type or "Unknown"
+        if tick:
+            tick(label, "done")
+    return out
+
+
+def _run_metadata_richness(args: argparse.Namespace, tick: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+    if tick:
+        tick("Resolving current system", "running")
+    system_name = args.system or resolve_current_system()
+    if tick:
+        tick("Resolving current system", "done")
+    out: dict[str, Any] = {"system": system_name}
+    for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter()):
+        label = f"Checking {adapter.provider_name.upper()} metadata richness"
+        if tick:
+            tick(label, "running")
+        res = run_gate1(system_name, adapter)
+        if res.known_body_count > 0 and res.primary_star_type:
+            out[adapter.provider_name] = "Rich"
+        elif res.is_known:
+            out[adapter.provider_name] = "Minimal"
+        else:
+            out[adapter.provider_name] = "None"
+        if tick:
+            tick(label, "done")
+    return out
+
+
+# Registry of explicitly requested gates/filters to test:
+# {name: {"runner": callable, "fields": [str, ...]}}
+ACTIVE_GATES: dict[str, dict[str, Any]] = {
+    "known_in_apis": {
+        "runner": _run_known_in_apis,
+        "fields": ["system", "edsm", "spansh"],
+    },
+    "body_count_coverage": {
+        "runner": _run_body_count_coverage,
+        "fields": ["system", "edsm", "spansh"],
+    },
+    "primary_star_type": {
+        "runner": _run_primary_star_type,
+        "fields": ["system", "edsm", "spansh"],
+    },
+    "metadata_richness": {
+        "runner": _run_metadata_richness,
+        "fields": ["system", "edsm", "spansh"],
+    },
+}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="exobio_gate_test", description="Test individual exobio_scout gates")
-    parser.add_argument("--gate", required=True, choices=["gate1", "gate2", "gate3"], help="Gate to test")
-    parser.add_argument("--system", default=None, help="System name (auto-resolved if omitted)")
-    parser.add_argument("--star-class", default="F", help="Primary star class (gate2)")
-    parser.add_argument("--body-count", type=int, default=None, help="Body count (gate2)")
-    parser.add_argument("--threshold", type=float, default=0.25, help="Min P(bio) threshold (gate2)")
-    parser.add_argument("--body-name", default="Test Body 1", help="Body name (gate3)")
-    parser.add_argument("--bio-signals", type=int, default=2, help="Bio signal count (gate3)")
-    parser.add_argument("--planet-class", default="High metal content body", help="Planet class (gate3)")
-    parser.add_argument("--atmosphere", default="CarbonDioxide", help="Atmosphere type (gate3)")
-    parser.add_argument("--temp-k", type=float, default=220.0, help="Surface temp in K (gate3)")
-    parser.add_argument("--gravity-g", type=float, default=0.25, help="Surface gravity in g (gate3)")
+    parser = argparse.ArgumentParser(
+        prog="exobio_gate_test",
+        description="Test explicitly registered exobio_scout gates and filters.",
+    )
+    parser.add_argument("--gate", default=None, help="Specific gate/filter name to run")
+    parser.add_argument("--system", default=None, help="Optional system name override")
     args = parser.parse_args()
 
     console = Console()
-    table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 2), header_style="dim")
+    if not ACTIVE_GATES:
+        console.print("[dim]No gates or filters registered in ACTIVE_GATES yet.[/dim]")
+        return 0
 
-    if args.gate == "gate1":
-        system_name = args.system or resolve_current_system()
-        table.add_column("API Provider", style="bold cyan")
-        table.add_column("Status", style="white")
-        table.add_column("Primary Star", style="dim")
-        table.add_column("Known Bodies", justify="right", style="yellow")
-        for adapter in (EdsmSystemLookupAdapter(), SpanshSystemLookupAdapter(), InaraSystemLookupAdapter()):
-            res1 = run_gate1(system_name, adapter)
-            status = "[bold green]Known[/bold green]" if res1.is_known else "[dim]Undiscovered[/dim]"
-            table.add_row(
-                adapter.provider_name.upper(),
-                status,
-                str(res1.primary_star_type or "Unknown"),
-                str(res1.known_body_count),
-            )
-        console.print(f"[bold cyan]Gate 1 — System Discovery ({system_name})[/bold cyan]")
-        console.print(table)
-    elif args.gate == "gate2":
-        res2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)
-        table.add_column("Field", style="bold cyan")
-        table.add_column("Value", style="white")
-        table.add_row("Star Class", res2.star_class)
-        table.add_row("Body Count", str(res2.body_count))
-        table.add_row("P(High-Value Bio)", f"{res2.probability:.1%}")
-        table.add_row("Recommend FSS", str(res2.recommend_fss))
-        console.print("[bold cyan]Gate 2 — Pre-FSS Stellar Prior[/bold cyan]")
-        console.print(table)
-    elif args.gate == "gate3":
-        res3 = run_gate3(
-            body_name=args.body_name,
-            bio_signals=args.bio_signals,
-            planet_class=args.planet_class,
-            atmosphere=args.atmosphere,
-            temp_k=args.temp_k,
-            gravity_g=args.gravity_g,
-        )
-        table.add_column("Species", style="bold green")
-        table.add_column("Genus", style="cyan")
-        table.add_column("Base Cr", justify="right", style="yellow")
-        table.add_column("First Footfall Cr", justify="right", style="bold yellow")
-        for sp in res3.candidates:
-            table.add_row(sp.species, sp.genus, f"{sp.base_value_cr:,}", f"{sp.first_footfall_cr:,}")
-        console.print(f"[bold cyan]Gate 3 — Body Filter ({res3.body_name}, signals={res3.bio_signals})[/bold cyan]")
-        console.print(table)
+    targets = (
+        {args.gate: ACTIVE_GATES[args.gate]}
+        if args.gate and args.gate in ACTIVE_GATES
+        else ACTIVE_GATES
+    )
 
+    for name, spec in targets.items():
+        runner: Callable[..., dict[str, Any]] = spec["runner"]
+        fields: list[str] = spec.get("fields", [])
+        tasks: list[tuple[str, str]] = []
+        with Live(_render_tasks(tasks), console=console, refresh_per_second=10) as live:
+            def _tick(label: str, state: str) -> None:
+                for i, (lbl, _) in enumerate(tasks):
+                    if lbl == label:
+                        tasks[i] = (label, state)
+                        break
+                else:
+                    tasks.append((label, state))
+                live.update(_render_tasks(tasks))
+
+            result = runner(args, _tick)
+        console.print()
+
+        table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 2), header_style="dim")
+        table.add_column("Gate / Filter", style="bold cyan", no_wrap=True)
+        for prop in fields:
+            table.add_column(prop, style="bold green")
+        table.add_row(name, *(str(result.get(prop, "")) for prop in fields))
+        console.print(table)
+        console.print(Rule(style="dim"))
+        console.print()
     return 0
 
 
