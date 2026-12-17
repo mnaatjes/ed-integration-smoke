@@ -40,3 +40,15 @@ args = [
     "--telemetry-version", "{telemetry_version}",
 ]
 restart_on_failure = true
+
+[[workers]]
+name = "game_state_worker"
+module = "ed_smoke_harness.workers.game_state_worker"
+enabled = true
+profiles = ["harvest", "default", "state"]
+args = [
+    "--base-url", "{base_url}",
+    "--db-path", "{db_dir}/diagnostics.db",
+    "--telemetry-version", "{telemetry_version}",
+]
+restart_on_failure = true
