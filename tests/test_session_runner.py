@@ -231,5 +231,6 @@ def test_cli_list_check_and_db_subcommands(
         "raw_corpus_harvester",
         "event_client_harvester",
         "game_state_worker",
+        "reducer_audit_worker",
     }
     assert [w.name for w in select_workers(reg, only=("test_worker",))] == ["test_worker"]

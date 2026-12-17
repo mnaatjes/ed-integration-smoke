@@ -189,3 +189,22 @@ class CorpusStore:
         )
         self._conn.commit()
         return cur.rowcount if cur.rowcount > 0 else 0
+
+    def fetch_events_by_name(
+        self,
+        event_names: tuple[str, ...],
+        limit: int = 2000,
+    ) -> list[tuple[str, str, str]]:
+        """Return (timestamp, event_name, payload_json) ordered ascending."""
+        placeholders = ",".join("?" for _ in event_names)
+        rows = self._conn.execute(
+            f"""
+            SELECT timestamp, event_name, payload_json
+            FROM raw_telemetry_events
+            WHERE event_name IN ({placeholders})
+            ORDER BY timestamp ASC
+            LIMIT ?
+            """,
+            (*event_names, limit),
+        ).fetchall()
+        return [(str(r["timestamp"]), str(r["event_name"]), str(r["payload_json"])) for r in rows]
