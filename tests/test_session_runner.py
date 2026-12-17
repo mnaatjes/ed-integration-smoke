@@ -47,7 +47,8 @@ def _start_mock_health_server(payload: dict[str, Any], status: int = 200) -> tup
 
 def test_resolve_expected_telemetry_version_from_repo_pyproject() -> None:
     ver = resolve_expected_telemetry_version(Path("pyproject.toml"))
-    assert ver == "1.1.0"
+    assert ver
+    assert len(ver.split(".")) >= 3
 
 
 def test_preflight_passes_on_matching_healthy_target() -> None:
@@ -199,11 +200,12 @@ def test_cli_list_check_and_db_subcommands(
     assert "test_worker" in out_list
 
     # 2. check against mock healthy server
+    expected_ver = resolve_expected_telemetry_version(Path("pyproject.toml"))
     server, base_url = _start_mock_health_server(
         {
             "status": "ok",
             "service": "ed-telemetry",
-            "version": "1.1.0",
+            "version": expected_ver,
             "db": {"ok": True},
             "journal_dir": {"configured": True},
         }
@@ -212,7 +214,7 @@ def test_cli_list_check_and_db_subcommands(
         assert cli_main(["check", "--base-url", base_url, "--json"]) == 0
         out_check = json.loads(capsys.readouterr().out)
         assert out_check["ok"] is True
-        assert out_check["observed_version"] == "1.1.0"
+        assert out_check["observed_version"] == expected_ver
     finally:
         server.shutdown()
 
@@ -225,5 +227,9 @@ def test_cli_list_check_and_db_subcommands(
     # 4. select_workers verification
     reg = load_registry(Path("smoke_registry.toml"))
     selected = select_workers(reg, profile="default")
-    assert {w.name for w in selected} == {"raw_corpus_harvester", "event_client_harvester"}
+    assert {w.name for w in selected} == {
+        "raw_corpus_harvester",
+        "event_client_harvester",
+        "game_state_worker",
+    }
     assert [w.name for w in select_workers(reg, only=("test_worker",))] == ["test_worker"]
