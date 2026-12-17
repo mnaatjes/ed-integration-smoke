@@ -7,7 +7,8 @@ from rich.console import Console
 from rich.table import Table
 
 from exobio_scout import __version__
-from exobio_scout.gates import gate1_check_system, gate2_pre_fss_prior
+from exobio_scout.adapters import EdsmSystemLookupAdapter
+from exobio_scout.gates import run_gate1, run_gate2
 from exobio_scout.history_store import record_observation
 
 
@@ -20,8 +21,8 @@ def main() -> int:
     args = parser.parse_args()
 
     console = Console()
-    g1 = gate1_check_system(args.system)
-    g2 = gate2_pre_fss_prior(args.star_class, args.body_count, min_threshold=args.threshold)
+    g1 = run_gate1(args.system, EdsmSystemLookupAdapter())
+    g2 = run_gate2(args.star_class, args.body_count, min_threshold=args.threshold)
 
     run_id = record_observation(
         tool_version=__version__,

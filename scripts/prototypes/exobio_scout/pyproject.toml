@@ -8,6 +8,7 @@ dependencies = ["rich>=13.0"]
 [project.scripts]
 exobio_scout = "exobio_scout.cli:main"
 exobio-scout = "exobio_scout.cli:main"
+exobio_gate_test = "exobio_scout.gate_runner:main"
 
 [build-system]
 requires = ["hatchling"]
