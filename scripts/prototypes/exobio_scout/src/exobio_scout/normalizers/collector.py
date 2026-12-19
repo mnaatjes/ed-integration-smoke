@@ -102,6 +102,6 @@ def collect_spansh_inventory(
         star_keys=sorted(star_keys),
         planet_keys=sorted(planet_keys),
         signal_keys=sorted(sig_keys),
-        key_types={k: " | ".join(sorted(v)) for k, v in type_sets.items()},
+        key_types={k: ", ".join(sorted(v)) for k, v in type_sets.items()},
         categorical_values={k: sorted(v) for k, v in cat_sets.items()},
     )

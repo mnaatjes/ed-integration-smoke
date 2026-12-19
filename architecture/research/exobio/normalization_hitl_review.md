@@ -65,7 +65,7 @@ last_updated_at: "2026-12-19"
 
 | Approved | Scope | Spansh Key | Spansh Type | Primary (`ed-models`) | Secondary (`ed-models`) | LLM Suggestion |
 | --- | --- | --- | --- | --- | --- | --- |
-| [ ] | system | `allegiance` | `None | str` | `Alliance` (0.89) | `SystemAllegiance` (0.77) | `SystemAllegiance` (`str`) |
+| [ ] | system | `allegiance` | `None, str` | `Alliance` (0.89) | `SystemAllegiance` (0.77) | `SystemAllegiance` (`str`) |
 | [ ] | system | `controllingFaction` | `dict` | `ControllingPower` (0.71) | `AwardingFaction` (0.67) | `SystemFaction` (`dict`) |
 | [ ] | system | `coords` | `dict` | `Credits` (0.61) | `Scooped` (0.61) | `StarPos` (`dict` -> `[x, y, z]`) |
 | [ ] | system | `date` | `str` | `Data` (0.75) | `Donated` (0.73) | `timestamp` (`str`) |
@@ -85,7 +85,7 @@ last_updated_at: "2026-12-19"
 | [ ] | star | `rotationalPeriod` | `float` | `RotationPeriod` (0.93) | `OrbitalPeriod` (0.69) | `RotationPeriod` (`float`) |
 | [ ] | star | `rotationalPeriodTidallyLocked` | `bool` | `RotationPeriod` (0.65) | `StationAllegiance` (0.56) | `TidalLock` (`bool`) |
 | [ ] | star | `solarRadius` | `float` | `solar_radii` (0.86) | `Radius` (0.85) | `Radius` (`float`) |
-| [ ] | star | `spectralClass` | `None | str` | `StarClass` (0.73) | `PlanetClass` (0.67) | `StarType` / `StarClass` (`str`) |
+| [ ] | star | `spectralClass` | `None, str` | `StarClass` (0.73) | `PlanetClass` (0.67) | `StarType` / `StarClass` (`str`) |
 | [ ] | star | `stations` | `list` | `IsStation` (0.82) | `OnStation` (0.82) | `N/A` (Spansh `list[dict]`) |
 | [ ] | star | `subType` | `str` | `Type` (0.73) | `SRVType` (0.71) | `StarType` (`str`) |
 | [ ] | star | `timestamps` | `dict` | `timestamp` (0.95) | `StarPos` (0.59) | `timestamp` (`dict`) |
