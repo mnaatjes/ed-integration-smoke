@@ -504,6 +504,54 @@ class DiagnosticsStore:
         self._conn.commit()
         return deleted
 
+    def record_exobio_resolution(self, session_id: int, row: dict[str, Any]) -> None:
+        """Insert one exobio Bayesian resolution snapshot (table created lazily)."""
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS exobio_bayesian_resolutions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                event_name TEXT NOT NULL,
+                event_timestamp TEXT,
+                star_system TEXT,
+                system_address INTEGER,
+                regime TEXT NOT NULL,
+                posterior REAL NOT NULL,
+                halted INTEGER NOT NULL,
+                evidence_updates INTEGER NOT NULL,
+                priors_used TEXT,
+                evidence_log_json TEXT,
+                body_count INTEGER,
+                scanned_count INTEGER NOT NULL,
+                bio_bodies INTEGER NOT NULL,
+                total_bio_signals INTEGER NOT NULL,
+                exobio_scout_version TEXT NOT NULL,
+                bayesian_pipeline_version TEXT NOT NULL,
+                telemetry_version TEXT,
+                recorded_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            """
+            INSERT INTO exobio_bayesian_resolutions (
+                session_id, event_name, event_timestamp, star_system, system_address,
+                regime, posterior, halted, evidence_updates, priors_used,
+                evidence_log_json, body_count, scanned_count, bio_bodies,
+                total_bio_signals, exobio_scout_version, bayesian_pipeline_version,
+                telemetry_version, recorded_at
+            ) VALUES (
+                :session_id, :event_name, :event_timestamp, :star_system, :system_address,
+                :regime, :posterior, :halted, :evidence_updates, :priors_used,
+                :evidence_log_json, :body_count, :scanned_count, :bio_bodies,
+                :total_bio_signals, :exobio_scout_version, :bayesian_pipeline_version,
+                :telemetry_version, :recorded_at
+            )
+            """,
+            {"session_id": session_id, **row},
+        )
+        self._conn.commit()
+
     def record_reducer_variances(self, rows: list[tuple[Any, ...]]) -> None:
         """Insert audited reducer variance rows into diagnostics.db."""
         if not rows:

@@ -85,6 +85,10 @@ module = [
     "ed_ui_tk",
     "ed_ui_cli.*",
     "ed_ui_cli",
+    "exobio_scout.*",
+    "exobio_scout",
+    "bayesian_pipeline.*",
+    "bayesian_pipeline",
 ]
 ignore_missing_imports = true
 
