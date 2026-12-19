@@ -121,7 +121,10 @@ def evaluate_normalization(inventory: SpanshCorpusInventory) -> EvaluationReport
     for scope, keys in scopes:
         for key in keys:
             scored = sorted(
-                ((_score_field(key, fname), fname, models) for fname, (_, models) in ed_fields.items()),
+                (
+                    (_score_field(key, fname), fname, models)
+                    for fname, (_, models) in ed_fields.items()
+                ),
                 key=lambda x: (-x[0], x[1]),
             )
             p_score, p_field, p_models = scored[0] if scored else (0.0, None, set())

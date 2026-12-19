@@ -46,7 +46,8 @@ def write_hitl_report(
     ]
     for f in auto_fields:
         lines.append(
-            f"| {f.spansh_scope} | `{f.spansh_key}` | `{f.primary_field}` ({f.primary_score:.2f}) | "
+            f"| {f.spansh_scope} | `{f.spansh_key}` | "
+            f"`{f.primary_field}` ({f.primary_score:.2f}) | "
             f"{', '.join(f.matched_models)} |"
         )
 
