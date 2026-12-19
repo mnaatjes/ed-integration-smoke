@@ -39,14 +39,16 @@ architecture/research/exobio/
      - All Spansh property keys (`system`, `star`, `planet`, `signals`).
      - All distinct categorical values (`primary_star_type`, `planet_class`, `atmosphere_type`, `luminosity`, `genuses`).
 2. **Deterministic Evaluation (`evaluator.py`):**
-   - Inspects `ed-models` (`Scan`, `FSDTarget`, `StartJump`, `FSSDiscoveryScan`, `FSSBodySignals`) to extract canonical field names and `Literal` / `Enum` values.
-   - Scores candidate equivalencies:
-     - **Exact / Case-folded match:** Auto-accepted (e.g. `bodyCount` -> `BodyCount`).
-     - **Ambiguous / Divergent / Unmatched:** Flagged for HiTL review (e.g. `subType` -> `StarType` vs `PlanetClass`, `"Thin Carbon dioxide"` -> `"CarbonDioxide"`).
+   - Scans all domain classes in `ed_models.core.domain.events` and `ed_models.core.domain.bodies` to extract canonical field names and `Literal` / `Enum` values.
+   - Scores candidate equivalencies deterministically:
+     - `1.00`: Exact key match.
+     - `0.95`: Case- and underscore-folded match (e.g. `bodyCount` -> `BodyCount`, `surface_temp_k` -> `SurfaceTemperature`).
+     - `0.85`: Regex/prefix-stripped token match (e.g. stripping `is`, `solar`, `surface`, `orbital`, `Thin `, `Thick `, `$Codex_Ent_*_Name;`).
+     - `< 0.85`: `difflib.SequenceMatcher` similarity on normalized tokens.
+   - **Auto-accepted (`score >= 0.95`):** Emitted as verified mappings.
+   - **HiTL (`score < 0.95`):** Flagged with **Primary** (best match + score) and **Secondary** (backup match + score).
 3. **HiTL Review Document (`hitl_report.py`):**
-   - Writes `architecture/research/exobio/normalization_hitl_review.md` listing:
-     - Auto-matched fields/values (for sanity check).
-     - Unresolved / ambiguous fields and values with candidate `ed-models` suggestions and a `[ ]` approval column.
+   - Writes `architecture/research/exobio/normalization_hitl_review.md` listing auto-matched fields, unresolved fields with Primary/Secondary suggestions, and categorical values with Primary/Secondary suggestions and `[ ]` approval checkboxes.
 
 ## 5. Verification Plan
 

@@ -51,7 +51,7 @@ def test_collect_evaluate_and_write_hitl(tmp_path: Path) -> None:
     auto_keys = {f.spansh_key for f in report.field_matches if f.status == "auto"}
     hitl_keys = {f.spansh_key for f in report.field_matches if f.status == "hitl"}
     assert "bodyCount" in auto_keys
-    assert "signals" in auto_keys
+    assert "surfaceTemperature" in auto_keys
     assert "subType" in hitl_keys
 
     out_md = tmp_path / "hitl.md"
