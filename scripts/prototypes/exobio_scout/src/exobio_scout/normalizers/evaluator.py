@@ -102,7 +102,8 @@ def _suggest_value(category: str, val: str) -> tuple[str, float, str]:
     if category == "genuses":
         m = _CODEX_RE.match(val)
         if m:
-            return m.group(1).replace("_", " "), 0.90, val
+            # Preserve raw $Codex_Ent_*_Name; token for ed-models Genus hydration (1.00)
+            return val, 1.00, m.group(1).replace("_", " ")
         return val, 0.50, "-"
     return val, 0.50, "-"
 
