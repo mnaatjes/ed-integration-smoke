@@ -99,6 +99,8 @@ def normalize_star_type(val: Any) -> str | None:
     if "Wolf-Rayet" in s:
         m3 = re.search(r"Wolf-Rayet\s+([A-Z]+)", s)
         return f"W{m3.group(1)}" if m3 else "W"
+    if s.endswith(" Star"):
+        return s[:-5].strip()
     return s
 
 
