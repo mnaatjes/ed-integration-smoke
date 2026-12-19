@@ -56,27 +56,31 @@ def write_hitl_report(
             "",
             "## 2. Unresolved Property Keys (HiTL Required)",
             "",
-            "| Approved | Scope | Spansh Key | Primary (`ed-models`) | Secondary (`ed-models`) |",
-            "| --- | --- | --- | --- | --- |",
+            "| Approved | Scope | Spansh Key | Spansh Type | Primary (`ed-models`) | "
+            "Secondary (`ed-models`) |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
     )
     for f in hitl_fields:
         p_str = f"`{f.primary_field}` ({f.primary_score:.2f})" if f.primary_field else "-"
         s_str = f"`{f.secondary_field}` ({f.secondary_score:.2f})" if f.secondary_field else "-"
-        lines.append(f"| [ ] | {f.spansh_scope} | `{f.spansh_key}` | {p_str} | {s_str} |")
+        lines.append(
+            f"| [ ] | {f.spansh_scope} | `{f.spansh_key}` | `{f.spansh_type}` | {p_str} | {s_str} |"
+        )
 
     lines.extend(
         [
             "",
             "## 3. Categorical Values (HiTL Required)",
             "",
-            "| Approved | Category | Spansh Value | Primary Suggestion | Secondary Suggestion |",
-            "| --- | --- | --- | --- | --- |",
+            "| Approved | Category | Spansh Value | Spansh Type | Primary Suggestion | "
+            "Secondary Suggestion |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
     )
     for v in report.value_matches:
         lines.append(
-            f"| [ ] | {v.category} | `{v.spansh_value}` | "
+            f"| [ ] | {v.category} | `{v.spansh_value}` | `{v.spansh_type}` | "
             f"`{v.primary_suggestion}` ({v.primary_score:.2f}) | `{v.secondary_suggestion}` |"
         )
     lines.append("")

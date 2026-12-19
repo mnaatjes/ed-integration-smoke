@@ -21,6 +21,7 @@ _ATMO_PREFIX_RE = re.compile(r"^(Hot\s+|Thin\s+|Thick\s+)+", re.IGNORECASE)
 class FieldMatch:
     spansh_scope: str
     spansh_key: str
+    spansh_type: str
     primary_field: str | None
     primary_score: float
     secondary_field: str | None
@@ -33,6 +34,7 @@ class FieldMatch:
 class ValueMatch:
     category: str
     spansh_value: str
+    spansh_type: str
     primary_suggestion: str
     primary_score: float
     secondary_suggestion: str
@@ -135,6 +137,7 @@ def evaluate_normalization(inventory: SpanshCorpusInventory) -> EvaluationReport
                 FieldMatch(
                     spansh_scope=scope,
                     spansh_key=key,
+                    spansh_type=inventory.key_types.get((scope, key), "unknown"),
                     primary_field=p_field,
                     primary_score=p_score,
                     secondary_field=s_field,
@@ -152,6 +155,7 @@ def evaluate_normalization(inventory: SpanshCorpusInventory) -> EvaluationReport
                 ValueMatch(
                     category=category,
                     spansh_value=val,
+                    spansh_type="str",
                     primary_suggestion=p_sug,
                     primary_score=p_sc,
                     secondary_suggestion=s_sug,
