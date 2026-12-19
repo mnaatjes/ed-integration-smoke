@@ -1,0 +1,54 @@
+---
+title: "RFC 0007: Spansh-to-ed-models Normalization & HiTL Review Pipeline"
+tags: ["rfc", "normalization", "spansh", "ed-models", "hitl", "exobio-scout"]
+created_at: "2026-12-19"
+last_updated_at: "2026-12-19"
+---
+
+# RFC 0007: Spansh-to-`ed-models` Normalization & HiTL Review Pipeline
+
+## 1. Status & Scope
+
+- **Status:** Proposed
+- **Scope:** Defines the `normalizers/` directory topology, the deterministic property/value collection & equivalence-evaluation mechanism, and the Human-in-the-Loop (HiTL) review workflow.
+- **Explicit Exclusion:** Normalization ports and runtime adapters (`PropertyNormalizerPort`, `spansh.py`, `edsm.py`) are **not** implemented in this phase.
+
+## 2. Problem Statement
+
+Empirical priors derived from Spansh (`exobio_priors.db` and `data/spansh/analytics/*.json`) use Spansh's schema keys and display prose (e.g. `subType`, `"G (White-Yellow) Star"`, `"High metal content world"`, `"Thin Carbon dioxide"`), whereas live telemetry and `exobio_scout` gates operate on `ed-models` journal events (`StarType`, `PlanetClass`, `AtmosphereType`, `"G"`, `"High metal content body"`, `"CarbonDioxide"`).
+
+Some equivalencies can be matched deterministically (e.g. case-insensitive field alignment like `bodyCount` -> `BodyCount`), while others are structurally divergent and require human verification.
+
+## 3. Normalizer Directory Topology
+
+```text
+scripts/prototypes/exobio_scout/src/exobio_scout/normalizers/
+├── __init__.py
+├── collector.py          # Collects distinct Spansh keys & categorical values from samples/DB
+├── evaluator.py          # Evaluates deterministic matches against ed-models AST/enums
+└── hitl_report.py        # Emits HiTL Markdown review document for unresolved mappings
+
+architecture/research/exobio/
+└── normalization_hitl_review.md   # Generated HiTL review artifact
+```
+
+## 4. Collection & Evaluation Mechanism
+
+1. **Collection (`collector.py`):**
+   - Scans `data/spansh/sample_galaxy_1month.jsonl` and `data/spansh/analytics/*.json` (or `exobio_priors.db` distinct values) to extract:
+     - All Spansh property keys (`system`, `star`, `planet`, `signals`).
+     - All distinct categorical values (`primary_star_type`, `planet_class`, `atmosphere_type`, `luminosity`, `genuses`).
+2. **Deterministic Evaluation (`evaluator.py`):**
+   - Inspects `ed-models` (`Scan`, `FSDTarget`, `StartJump`, `FSSDiscoveryScan`, `FSSBodySignals`) to extract canonical field names and `Literal` / `Enum` values.
+   - Scores candidate equivalencies:
+     - **Exact / Case-folded match:** Auto-accepted (e.g. `bodyCount` -> `BodyCount`).
+     - **Ambiguous / Divergent / Unmatched:** Flagged for HiTL review (e.g. `subType` -> `StarType` vs `PlanetClass`, `"Thin Carbon dioxide"` -> `"CarbonDioxide"`).
+3. **HiTL Review Document (`hitl_report.py`):**
+   - Writes `architecture/research/exobio/normalization_hitl_review.md` listing:
+     - Auto-matched fields/values (for sanity check).
+     - Unresolved / ambiguous fields and values with candidate `ed-models` suggestions and a `[ ]` approval column.
+
+## 5. Verification Plan
+
+- Offline `pytest` suite verifying `collector.py`, `evaluator.py`, and `hitl_report.py` against mock Spansh payloads and `ed-models` types.
+- `ruff check` and `mypy` strict checks across `exobio_scout/normalizers/` and `tests/`.
