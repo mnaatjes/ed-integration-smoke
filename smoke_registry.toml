@@ -63,3 +63,15 @@ args = [
     "--corpus-db", "{db_dir}/corpus_cache.db",
 ]
 restart_on_failure = false
+
+[[workers]]
+name = "exobio_bayesian_worker"
+module = "ed_smoke_harness.workers.exobio_bayesian_worker"
+enabled = true
+profiles = ["harvest", "default"]
+args = [
+    "--base-url", "{base_url}",
+    "--db-path", "{db_dir}/diagnostics.db",
+    "--telemetry-version", "{telemetry_version}",
+]
+restart_on_failure = true
