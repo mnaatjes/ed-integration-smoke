@@ -57,3 +57,4 @@ Thumbs.db
 
 # Local-only session handoff and agent hydration notes
 .local/
+.agents/
