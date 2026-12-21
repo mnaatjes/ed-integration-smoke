@@ -30,6 +30,40 @@ During development, running `ed-telemetry` on the game-host while running client
   3. Fault isolation is preserved between journal tailing (`ed-telemetry`) and downstream UI/connector workers.
 * **Fallback to Option 3 (Dual-Mode Port)** only if a hard distribution constraint forbids binding a `127.0.0.1` loopback port.
 
+### 3.1 Managed Sidecar Architecture Model
+
+```mermaid
+flowchart LR
+    subgraph Launcher["Single Application Launcher / Supervisor"]
+        subgraph App["App Container (Core Functionality)"]
+            EC["ed-event-client"]
+            SC["ed-state-client"]
+            TR["ed-translator"]
+            CN["ed-connector"]
+            UI["ed-ui / Calculators"]
+            EC --> SC --> TR --> CN
+            SC --> UI
+        end
+        subgraph Sidecar["Managed Sidecar (Operational Functionality)"]
+            TEL["ed-telemetry (Watcher, SQLite WAL, Lockfile, HTTP/SSE)"]
+        end
+    end
+
+    FS["Game Journal & Status Files"] --> TEL
+    TEL -- "HTTP/SSE (127.0.0.1 or --telemetry-url)" --> EC
+    CN -- "ed-transport (HTTPS)" --> APIs["EDDN / Inara / Spansh / EDSM / CAPI"]
+```
+
+### 3.2 Responsibilities & Scope: App Container vs. Managed Sidecar
+
+| Dimension | App Container (Core Functionality) | Managed Sidecar (Operational Functionality) |
+| :--- | :--- | :--- |
+| **Packages** | `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, `ed-ui`, analytics/calculators. | `ed-telemetry` (`v1.2.2+`). |
+| **Primary Responsibility** | Domain state reduction, schema translation, third-party API orchestration, user interface, and analytics. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
+| **Lifecycle Owner** | Primary user-facing process (entry point). | Automatically provisioned, started, restarted on crash, stopped on exit, and updated by the app launcher (or OS service on remote game-host in dev). |
+| **Network Boundary** | Consumes HTTP/SSE via `ed-transport`; dispatches outbound HTTPS to third-party APIs via `ed-connector`. | Binds `127.0.0.1` loopback in shipped mode (zero auth friction) or LAN with API key auth (ADR 0032) in remote dev mode. |
+| **Out of Scope** | Direct OS journal file polling, file-handle locking, Wine/Windows path discovery. | Domain state reduction, third-party API credentials/envelopes, UI rendering. |
+
 ## 4. Open Questions for Review
 
 1. Should the managed sidecar bind an ephemeral loopback port (`127.0.0.1:0`) discovered via stdout/IPC, or a configurable default port (`127.0.0.1:8080`)?
