@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ed_models import parse_journal_event
 from ed_state_client import create_state_client
 
 from ed_smoke_harness.corpus_store import CorpusStore
@@ -59,14 +60,18 @@ def run_reducer_audit(
     recorded_at = datetime.now(UTC).isoformat()
     records: list[tuple[Any, ...]] = []
     variances = 0
+    hydration_errors = 0
 
     for ts, ev_name, pj in rows:
         payload = json.loads(pj)
         candidate_sys = payload.get("StarSystem")
         try:
-            client.apply(payload)
-        except Exception:
-            pass
+            hydrated = parse_journal_event(payload)
+            client.apply(hydrated)
+        except Exception as exc:
+            hydration_errors += 1
+            reporter.warn("hydration_failed", event_name=ev_name, error=str(exc))
+            continue
         reducer_sys = client.location.star_system
         has_var = 1 if (candidate_sys and candidate_sys != reducer_sys) else 0
         if has_var:
@@ -99,6 +104,7 @@ def run_reducer_audit(
         "audit_complete",
         scanned=len(records),
         variances=variances,
+        hydration_errors=hydration_errors,
         ed_state_client_version=version,
     )
     return len(records), variances
