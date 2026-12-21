@@ -64,6 +64,21 @@ flowchart LR
 | **Network Boundary** | Consumes HTTP/SSE via `ed-transport`; dispatches outbound HTTPS to third-party APIs via `ed-connector`. | Binds `127.0.0.1` loopback in shipped mode (zero auth friction) or LAN with API key auth (ADR 0032) in remote dev mode. |
 | **Out of Scope** | Direct OS journal file polling, file-handle locking, Wine/Windows path discovery. | Domain state reduction, third-party API credentials/envelopes, UI rendering. |
 
+### 3.3 How `ed-app` Ships `ed-telemetry`
+
+`ed-app` ships with a pinned version of `ed-telemetry` so that single-host users require zero manual setup and protocol compatibility is guaranteed across releases.
+
+| Distribution Format | How `ed-telemetry` Is Included | How `ed-app` Spawns It |
+| :--- | :--- | :--- |
+| **Python package (`uv` / `pip`)** | Pinned runtime dependency in `ed-app`'s `pyproject.toml` (e.g., `ed-telemetry>=1.2.2,<2.0`). | `subprocess.Popen([sys.executable, "-m", "ed_telemetry", ...])` |
+| **Standalone desktop bundle** | Bundled executable packaged alongside `ed-app` (leveraging `ed-telemetry` ADR 0043). | `subprocess.Popen([bundled_ed_telemetry_path, ...])` |
+
+**Runtime Supervision Flow (`bootstrap/sidecar.py`):**
+
+1. **`--telemetry-url` omitted (Shipped / Single-Host):** `ed-app` spawns its pinned `ed-telemetry` bound to `127.0.0.1`, polls `/health` until ready, connects `ed-state-client`, and terminates the child process cleanly on shutdown.
+2. **`--telemetry-url` provided (Dev / Two-Host):** `ed-app` skips sidecar spawning and connects `ed-state-client` directly to the specified remote game-host URL.
+3. **Existing local `ed-telemetry` instance:** Because `ed-telemetry` enforces a single-instance lockfile (ADR 0042), `ed-app` either attaches to an already-running local instance or binds an ephemeral loopback port.
+
 ## 4. Open Questions for Review
 
 1. Should the managed sidecar bind an ephemeral loopback port (`127.0.0.1:0`) discovered via stdout/IPC, or a configurable default port (`127.0.0.1:8080`)?
