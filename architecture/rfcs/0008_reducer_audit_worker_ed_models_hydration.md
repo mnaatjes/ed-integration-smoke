@@ -3,7 +3,7 @@ title: "RFC 0008: Hydrate ed_models Instances in reducer_audit_worker"
 tags: ["rfc", "architecture", "ed-smoke-harness", "ed-state-client", "ed-models", "diagnostics"]
 created_at: "2026-12-21"
 last_updated_at: "2026-12-21"
-status: "draft"
+status: "accepted"
 ---
 
 # RFC 0008: Hydrate `ed_models` Instances in `reducer_audit_worker`
