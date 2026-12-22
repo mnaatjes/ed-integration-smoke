@@ -31,32 +31,41 @@ We need a lightweight, reusable Python library (`ed-rules`) that lets any `ed-*`
 ### 3.1 Core Types & Facade
 
 * **`Decision`:** Frozen dataclass `(policy: str, matched: bool, reason: str)`.
-* **`Rule`:** Declarative rule definition `(id: str, reason: str, when: Callable[..., bool], priority: int = 0, tags: tuple[str, ...] = (), enabled: bool = True)`. Each `Rule`'s `when(context) -> bool` predicate holds the evaluation logic; no separate evaluator class is required.
+* **`Rule`:** Declarative rule definition `(id: str, reason: str, when: Callable[..., bool], priority: int = 0, tags: tuple[str, ...] = (), enabled: bool = True, critical: bool = False)`. Each `Rule`'s `when(context) -> bool` predicate holds the evaluation logic; no separate evaluator class is required.
 * **`RuleTable`:** Immutable, validated collection of `Rule` objects scoped to a `namespace` (e.g., `"ed_connector.eddn"`).
-* **`RuleTableBuilder`:** Fluent construction utility in `ed-rules` (`RuleTableBuilder(namespace=...).add(...).build()`) that validates invariants at construction/import time and produces a frozen `RuleTable`.
+* **`RuleTableBuilder`:** Fluent construction utility in `ed-rules` (`RuleTableBuilder(namespace=...).add(...).build()`) that validates invariants at construction time and produces a frozen `RuleTable`.
 * **`EvaluationReport`:** Immutable batch result `(source: str, decisions: tuple[Decision, ...], elapsed_ms: float)`.
 * **`DecisionObserver` (Protocol) & `NullObserver`:** Minimal driven port (`on_decisions(report: EvaluationReport) -> None`). Omitting `observer` defaults to `NullObserver` (a pure `pass` no-op with zero bus/logging overhead).
 * **`ed_rules.testing`:** Reusable test helpers (`assert_valid_rule_table(table, sample_context)`, `RecordingObserver`) so every `ed-*` package's `pytest` suite can verify its own rule tables in one line.
 
-### 3.2 Construction-Time Invariants (Fail-Fast)
+### 3.2 Consumer-Level Construction & Memory Profile
 
-`Rule.__post_init__` and `RuleTableBuilder.build()` enforce the following invariants at import/startup (raising `RuleTableError` on violation):
+Rule tables are declared as **plain Python modules** inside the consuming package (e.g., `core/domain/policies.py`)—no `scripts/` codegen or JSON/YAML serialization is required because `when` holds native Python predicates.
 
-1. **Non-empty `namespace` & unique `id`:** Every `RuleTable` must declare a package-prefixed `namespace` (e.g., `ed_connector.eddn`); rule IDs are automatically qualified as `<namespace>.<id>` (e.g., `ed_connector.eddn.live_galaxy_only`), preventing cross-package collisions without a global registry while remaining human-readable and deterministic across replays.
-2. **Non-empty `reason`:** Every rule must declare a non-empty audit reason string.
-3. **Valid synchronous predicate:** `when` must be callable and non-coroutine (sync-only).
-4. **Immutability:** Once built, a `RuleTable` is frozen and cannot be mutated at runtime.
+* **Negligible footprint:** A frozen `RuleTable` of 10–50 `Rule` dataclasses occupies only a few kilobytes of RAM and builds in microseconds.
+* **Lazy-load friendly:** Consumers may build tables lazily on first use (via `@functools.lru_cache(maxsize=1)` or inside a Use Case's `__init__`) so unused tables incur zero cost until invoked.
 
-### 3.3 Package Integration Workflow & Hexagonal Placement
+### 3.3 Construction-Time Invariants (Fail-Fast)
 
-1. **Add Dependency:** Add `ed-rules` as a runtime dependency to the target `ed-*` package.
-2. **Declare Rule Table:** Use `RuleTableBuilder(namespace=...)` inside the owning `ed-*` package to programmatically declare and validate its domain-specific rule table.
-3. **Evaluate at Use-Case Checkpoints:** Invoke `table.evaluate(context, observer=...)` inside **`core/application/` Use Cases** (or `core/domain/` policy services) at explicit decision checkpoints—for example, immediately before calling a driven port (`ed-transport`). Driving/driven adapters do not own rules; they pass inputs into Use Cases, which evaluate the table, notify `DecisionObserver`, and act on the returned `list[Decision]`.
+`Rule.__post_init__` and `RuleTableBuilder.build()` enforce the following invariants at construction time (raising `RuleTableError` on violation):
 
-### 3.4 Toggling Rules vs. Monitoring
+1. **`INV-RUL-NS-01` (Explicit Namespace Qualification):** Every `RuleTable` must declare a non-empty `namespace` (explicit string like `"ed_connector.eddn"` or Python's `__name__`—never fragile stack inspection). `namespace` is in addition to `Rule.id`; each rule's qualified policy ID becomes `<namespace>.<id>` (e.g., `ed_connector.eddn.live_galaxy_only`), preventing cross-package collisions without a global registry while remaining human-readable and deterministic.
+2. **`INV-RUL-ID-01` (Unique IDs & Non-Empty Reasons):** Duplicate `id` values within a table and empty `reason` strings raise `RuleTableError`.
+3. **`INV-RUL-FN-01` (Valid Synchronous Predicate):** `when` must be callable and non-coroutine (sync-only).
+4. **`INV-RUL-IMM-01` (Immutability):** Once built, a `RuleTable` is frozen and cannot be mutated at runtime.
 
-* **Monitoring (`DecisionObserver`):** Commonly toggled on/off at the composition root by swapping `ed-monitor`'s `MonitorBus` for `NullObserver` when observability is not needed.
-* **Rules (`RuleTable`):** Core gating rules (e.g., blocking beta saves from EDDN) remain always-on for correctness; optional/advisory rule tables (alerts, debug checks) can be toggled via config or `Rule(enabled=False)`.
+### 3.4 Hexagonal Invocation Points & Enforcement Invariants
+
+* **Where:** `RuleTable.evaluate(context, observer=...)` is invoked strictly inside **`core/application/` Use Cases** (or `core/domain/` policy services). Driving and driven adapters (`adapters/driving/`, `adapters/driven/`) never own or evaluate business rules.
+* **When:** At explicit pre-action / gating checkpoints—for example, immediately before calling a driven port (`ed-transport`) or emitting a domain alert. The Use Case evaluates the table, notifies `DecisionObserver`, and acts on the returned `list[Decision]`.
+* **Enforcement Invariants:**
+  * **`INV-RUL-HEX-01` (Adapter Isolation):** Enforced via `.importlinter` and `tests/architecture/test_boundaries.py`—`adapters/` modules must never import `ed_rules` or invoke `RuleTable.evaluate`.
+  * **`INV-RUL-HEX-02` (Observer Injection):** Use Cases accept `decision_observer: DecisionObserver = NullObserver()` via constructor injection and never instantiate a concrete `ed-monitor` bus internally.
+
+### 3.5 Toggle & Safety Invariants
+
+* **`INV-RUL-TOG-01` (Observer Swap Purity):** Swapping `ed-monitor`'s `MonitorBus` for `NullObserver` must never alter `evaluate()` return values (`list[Decision]`) or application behavior. Enforced via contract tests asserting identical `Decision` outputs under `NullObserver` and `RecordingObserver`.
+* **`INV-RUL-TOG-02` (Critical vs. Advisory Gating):** Rules marked `critical=True` (e.g., blocking beta saves from EDDN) **cannot** be disabled (`RuleTableError` raised if `critical=True` and `enabled=False`, and runtime disable switches skip critical rules). Only advisory (`critical=False`) rules or tables may be toggled off to conserve resources.
 
 ## 4. Rule Table Ownership, Properties & Boundaries
 
@@ -66,12 +75,13 @@ Each `ed-*` package that makes policy or gating decisions owns and declares its 
 
 | Property | Required | Purpose | Example |
 | :--- | :--- | :--- | :--- |
-| **`id` (`policy`)** | Yes | Stable, unique identifier qualified by `RuleTable.namespace`. | `"ed_connector.eddn.live_galaxy_only"` |
+| **`id` (`policy`)** | Yes | Short local identifier, automatically qualified by `RuleTable.namespace`. | `"live_galaxy_only"` $\rightarrow$ `"ed_connector.eddn.live_galaxy_only"` |
 | **`reason`** | Yes | Deterministic, human-readable audit string emitted in `Decision.reason`. | `"live_galaxy_mode"` |
 | **`when`** | Yes | Pure predicate `(context) -> bool` inspecting only in-memory inputs. | `lambda ctx: ctx.is_live and not ctx.is_beta` |
+| **`critical`** | No | If `True`, rule cannot be disabled via toggles (`INV-RUL-TOG-02`). | `True` |
 | **`priority`** | No | Explicit evaluation order when deterministic ordering matters. | `10` |
 | **`tags` / `category`** | No | Grouping metadata for filtering in monitors and dashboards. | `("dispatch", "eddn")` |
-| **`enabled`** | No | Static toggle to disable a rule without deleting its definition. | `True` |
+| **`enabled`** | No | Toggle for non-critical (`critical=False`) rules. | `True` |
 
 ### 4.2 Scope Boundaries (What Does NOT Belong in a Rule Table)
 
