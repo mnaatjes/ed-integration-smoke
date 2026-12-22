@@ -38,12 +38,44 @@ We need a lightweight, reusable Python library (`ed-rules`) that lets any `ed-*`
 * **`DecisionObserver` (Protocol) & `NullObserver`:** Minimal driven port (`on_decisions(report: EvaluationReport) -> None`). Omitting `observer` defaults to `NullObserver` (a pure `pass` no-op with zero bus/logging overhead).
 * **`ed_rules.testing`:** Reusable test helpers (`assert_valid_rule_table(table, sample_context)`, `RecordingObserver`) so every `ed-*` package's `pytest` suite can verify its own rule tables in one line.
 
-### 3.2 Consumer-Level Construction & Memory Profile
+### 3.2 Consumer-Level Declaration Workflow (`core/domain/policies.py`)
 
-Rule tables are declared as **plain Python modules** inside the consuming package (e.g., `core/domain/policies.py`)—no `scripts/` codegen or JSON/YAML serialization is required because `when` holds native Python predicates.
+Rule tables are declared as **plain Python modules** inside the consuming package (conventionally `core/domain/policies.py`)—no `scripts/` codegen or JSON/YAML serialization is required because `when` holds native Python predicates.
 
 * **Negligible footprint:** A frozen `RuleTable` of 10–50 `Rule` dataclasses occupies only a few kilobytes of RAM and builds in microseconds.
-* **Lazy-load friendly:** Consumers may build tables lazily on first use (via `@functools.lru_cache(maxsize=1)` or inside a Use Case's `__init__`) so unused tables incur zero cost until invoked.
+* **Lazy-load friendly:** Wrapping the builder in `@functools.lru_cache(maxsize=1)` (or building inside a Use Case's `__init__`) ensures unused tables incur zero cost until first invoked.
+
+**Consumer Workflow:**
+
+1. **Define the table in `core/domain/policies.py`:** Instantiate `RuleTableBuilder(namespace=...)`, chain `.add(...)` calls for each policy, and call `.build()` to validate all invariants and return an immutable `RuleTable`.
+2. **Import into `core/application/` Use Cases:** The Use Case retrieves the table (e.g., `eddn_dispatch_rules()`) and evaluates it at the pre-action checkpoint, passing its injected `DecisionObserver`.
+3. **Act on `list[Decision]`:** The Use Case inspects `Decision.matched` (e.g., `all(d.matched for d in decisions)`) to proceed or skip.
+4. **Verify in `tests/`:** Call `ed_rules.testing.assert_valid_rule_table(eddn_dispatch_rules(), sample_ctx)` in the package's unit test suite.
+
+```python
+# Example: src/ed_connector/core/domain/policies.py
+from functools import lru_cache
+from ed_rules import RuleTable, RuleTableBuilder
+
+@lru_cache(maxsize=1)
+def eddn_dispatch_rules() -> RuleTable:
+    return (
+        RuleTableBuilder(namespace="ed_connector.eddn")
+        .add(
+            id="live_galaxy_only",
+            reason="live_galaxy_mode",
+            when=lambda ctx: ctx.is_live and not ctx.is_beta,
+            critical=True,
+        )
+        .add(
+            id="schema_validated",
+            reason="payload_valid",
+            when=lambda ctx: ctx.is_valid_schema,
+            critical=True,
+        )
+        .build()
+    )
+```
 
 ### 3.3 Construction-Time Invariants (Fail-Fast)
 
