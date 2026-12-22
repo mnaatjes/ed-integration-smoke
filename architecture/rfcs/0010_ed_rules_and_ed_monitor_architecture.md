@@ -1,110 +1,72 @@
 ---
-title: "RFC 0010: Declarative Rule Engine (ed-rules) and Formal Observability Harness (ed-monitor)"
-tags: ["rfc", "architecture", "ed-rules", "ed-monitor", "observability", "decision-bus"]
+title: "RFC 0010: Declarative Rule Engine Architecture (ed-rules)"
+tags: ["rfc", "architecture", "ed-rules", "declarative-rules", "decision-observer"]
 created_at: "2026-12-22"
 last_updated_at: "2026-12-22"
 status: "draft"
 ---
 
-# RFC 0010: Declarative Rule Engine (`ed-rules`) and Formal Observability Harness (`ed-monitor`)
+# RFC 0010: Declarative Rule Engine Architecture (`ed-rules`)
 
 ## 1. Context & Problem Statement
 
-As the `ed-*` package fleet matures toward a formal end-product application (`ed-app`), two cross-cutting needs emerge:
+As the `ed-*` package fleet matures toward a formal end-product application (`ed-app`), policy and gating logic (such as EDDN dispatch eligibility in `ed-connector`, or gameplay/exobiology alerts in `ed-app`) should not be buried in opaque `if/else` branches.
 
-1. **Explainable Business-Logic Evaluation:** Dispatch gating (`ed-connector`), gameplay alerts, and workflow triggers should not be buried in opaque `if/else` branches. They need a reusable, declarative rule table pattern that produces structured `Decision(policy, matched, reason)` records.
-2. **Formal Execution & Business-Logic Monitoring:** `ed-integration-smoke` is a development-level prototyping and scratch repository. Production and CI verification require a first-class, reusable observability harness capable of monitoring `Decision` outcomes, raw `ed-telemetry` streams, hydrated `ed-state-client` deltas, event-loop health, SLI metrics, resource efficiency, and opt-in profiling—without bloating leaf `ed-*` libraries.
+We need a lightweight, reusable Python library (`ed-rules`) that lets any `ed-*` package:
 
-## 2. Proposed Two-Package Architecture
+1. Declare domain-specific **Declarative Rule Tables** programmatically.
+2. Evaluate those rules deterministically against in-memory state/events.
+3. Emit structured `Decision(policy, matched, reason)` records to an optional observer port (implemented by `ed-monitor`, see RFC 0011).
 
-Split the concerns along a strict hexagonal port/adapter boundary:
+## 2. Architectural Boundary & Zero-I/O Invariant
 
-* **`ed-rules` (Zero-I/O Rule Engine & Port):** Pure Python library (standard library only) providing declarative rule table evaluation and the `DecisionObserver` driven port.
-* **`ed-monitor` (Formal Observability & Efficiency Harness):** Stateful observability package implementing `DecisionObserver` via a non-blocking in-process `MonitorBus` / `DecisionBus`, stream taps, SLI/resource probes, opt-in profilers, and pluggable sinks.
+`ed-rules` is strictly **zero-I/O** and depends only on the Python standard library.
 
-```mermaid
-flowchart LR
-    subgraph Composition["Composition Root (ed-app / Test Harness)"]
-        BUS["ed-monitor: MonitorBus / DecisionBus"]
-        SINKS["Sinks: JsonlSink | ConsoleSink | Metrics | OtlpSink"]
-        PROBES["Probes: LoopLag | ResourceSampler | Opt-in Profiler"]
-        BUS --> SINKS
-        PROBES --> BUS
-    end
+* **What "Zero-I/O" Means:** `ed-rules` performs **no network calls, no filesystem reads or writes, no database queries, no subprocess calls, and no external side effects** during rule declaration or evaluation. It operates strictly on in-memory Python objects passed by the caller.
+* **Why It Matters:** Zero-I/O guarantees sub-millisecond evaluation, deterministic replay, thread-safety, and trivial unit testing without mocks.
+* **Dependency Rule:** Any `ed-*` library (`ed-connector`, `ed-state-client`, `ed-app`) may depend on `ed-rules`. `ed-rules` never depends on `ed-monitor` or any transport/storage library.
 
-    subgraph Pipeline["ed-* Runtime Pipeline (Zero Dependency on ed-monitor)"]
-        TEL["ed-telemetry (SSE Stream)"]
-        SC["ed-state-client (Hydrated GameState)"]
-        CN["ed-connector / Domain Services (Package-Local RULES)"]
-        RULES["ed-rules (evaluate_rules + DecisionObserver Port)"]
-        TEL --> SC --> CN
-        CN --> RULES
-    end
+## 3. Core Domain Model & Workflow
 
-    TEL -. "Pass-through tap (event_id)" .-> BUS
-    SC -. "State delta tap (event_id)" .-> BUS
-    RULES -. "Injected DecisionObserver" .-> BUS
-```
-
-### Dependency Rules
-
-* Leaf `ed-*` libraries (`ed-connector`, `ed-state-client`, etc.) may depend on **`ed-rules`** to declare and evaluate package-specific `RULES` tables.
-* Leaf `ed-*` libraries **never** depend on `ed-monitor`.
-* **`ed-monitor`** depends on `ed-rules` (to implement `DecisionObserver`).
-* **`ed-app`** (the composition root) instantiates `ed-monitor`'s bus, attaches desired subscribers/probes, and injects it into `ed-*` facades at startup.
-
-## 3. `ed-rules` Package Proposal
-
-`ed-rules` is a zero-I/O, deterministic library with zero third-party runtime dependencies.
-
-### 3.1 Core Domain Model & Facade
+### 3.1 Core Types & Facade
 
 * **`Decision`:** Frozen dataclass `(policy: str, matched: bool, reason: str)`.
-* **`Rule`:** Declarative rule definition `(id: str, reason: str, when: Callable[..., bool])`.
+* **`Rule`:** Declarative rule definition `(id: str, reason: str, when: Callable[..., bool], priority: int = 0, tags: tuple[str, ...] = ())`.
+* **`RuleTable`:** Immutable, validated collection of `Rule` objects (validates unique rule IDs and non-empty reasons at construction time).
 * **`EvaluationReport`:** Immutable batch result `(source: str, decisions: tuple[Decision, ...], elapsed_ms: float)`.
-* **`evaluate_rules(context, rules, *, source, observer=NullObserver()) -> list[Decision]`:** Evaluates a package-local rule table, records execution timing, notifies `observer`, and returns the `Decision` list.
 * **`DecisionObserver` (Protocol) & `NullObserver`:** Minimal driven port (`on_decisions(report: EvaluationReport) -> None`) so callers pay zero overhead when no monitor is attached.
 
-### 3.2 Rule Table Ownership
+### 3.2 Package Integration Workflow
 
-Rule tables are domain-specific and are declared inside the owning `ed-*` package rather than centralized in `ed-rules`:
+1. **Add Dependency:** Add `ed-rules` as a runtime dependency to the target `ed-*` package.
+2. **Declare Rule Table:** Use `ed-rules` constructors (`Rule`, `RuleTable`) inside the owning `ed-*` package to programmatically build and validate its domain-specific rule table.
+3. **Evaluate at Decision Points:** Call `table.evaluate(context, source=..., observer=...)` inside the package's logic. The package acts on the returned `list[Decision]` while `ed-rules` automatically notifies the injected `DecisionObserver`.
 
-* `ed-connector`: Dispatch eligibility rules (e.g., `eddn_live_galaxy_only`, `inara_credentials_present`, `rate_limit_budget_ok`).
-* `ed-app`: Gameplay alerts, exobiology value thresholds, fuel/route triggers.
+## 4. Rule Table Ownership, Properties & Boundaries
 
-## 4. `ed-monitor` Package Proposal
+Each `ed-*` package that makes policy or gating decisions owns and declares its own `RuleTable` locally (packages without policy branching, such as `ed-models`, do not need one). A single shared `DecisionObserver` (from `ed-monitor`, RFC 0011) is injected at the composition root (`ed-app`) to observe all tables.
 
-`ed-monitor` provides a formal, correlated observability harness for both live runtime monitoring and deterministic replay/regression verification.
+### 4.1 Generalized Properties of a Rule Table
 
-### 4.1 Multi-Stage Stream Correlation
+| Property | Required | Purpose | Example |
+| :--- | :--- | :--- | :--- |
+| **`id` (`policy`)** | Yes | Stable, unique machine-readable identifier for the rule. | `"eddn_live_galaxy_only"` |
+| **`reason`** | Yes | Deterministic, human-readable audit string emitted in `Decision.reason`. | `"live_galaxy_mode"` |
+| **`when`** | Yes | Pure predicate `(context) -> bool` inspecting only in-memory inputs. | `lambda ctx: ctx.is_live and not ctx.is_beta` |
+| **`priority`** | No | Explicit evaluation order when deterministic ordering matters. | `10` |
+| **`tags` / `category`** | No | Grouping metadata for filtering in monitors and dashboards. | `("dispatch", "eddn")` |
+| **`enabled`** | No | Static toggle to disable a rule without deleting its definition. | `True` |
 
-Tagging records with the telemetry `event_id` (propagated via `contextvars.ContextVar`) enables a single unified trace across the pipeline:
+### 4.2 Scope Boundaries (What Does NOT Belong in a Rule Table)
 
-| Observed Stage | Captured Data | Attachment Mechanism |
-| :--- | :--- | :--- |
-| **`ed-telemetry` stream** | Raw SSE payloads, arrival timestamps, sequence gaps, ingest latency. | Pass-through tap wrapping the SSE consumer at composition time. |
-| **`ed-state-client` hydration** | Hydrated `ed-models` events, `GameState` before/after deltas, reduction duration (ms). | Pass-through tap around `state_client.apply(event)` or state-change callback. |
-| **`ed-rules` decisions** | `Decision(policy, matched, reason)` batches and rule evaluation duration (ms). | Injected via `ed-rules`'s `DecisionObserver` protocol. |
+* **No Side Effects:** `when` predicates must never perform HTTP requests, file writes, state mutations, logging, sleeps, or secret lookups.
+* **Decide vs. Act Separation:** Rules only *decide* (`matched: True | False`); the calling `ed-*` service *acts* on the returned `Decision` objects.
 
-### 4.2 Capability Mapping & Overhead Guardrails
+## 5. Related RFCs
 
-`ed-monitor` separates **always-on lightweight telemetry** from **opt-in heavy profiling** via optional `pyproject.toml` extras (`ed-monitor[profile]`, `ed-monitor[otel]`):
+* **RFC 0011 (`architecture/rfcs/0011_ed_monitor_observability_harness_architecture.md`):** Defines `ed-monitor`, which implements `ed-rules`'s `DecisionObserver` port alongside multi-stage stream correlation, SLI metrics, resource efficiency probes, and opt-in profiling.
 
-| Capability | Implementation Mechanism | Overhead Profile |
-| :--- | :--- | :--- |
-| **Event-Loop & Context Tracking** | `contextvars.ContextVar` for `event_id` / `correlation_id` propagation across `asyncio` tasks; periodic loop-lag probe detecting accidental blocking calls. | Always-on (negligible) |
-| **SLI Outcome Metrics** | In-process counters and latency histograms (ingest-to-dispatch p95/p99, rule match/error rates, dropped-event ratio) evaluated against configurable SLI budgets. | Always-on (negligible) |
-| **Resource Efficiency** | Periodic sampler for RSS memory, CPU %, open file descriptors, and internal queue depths (`resource` stdlib / optional `psutil`). | Always-on (low, configurable interval) |
-| **Sampling Profilers** | Opt-in wrapper/controller for statistical CPU/memory profilers (`py-spy`, `yappi`, `tracemalloc`) toggled via CLI flag or threshold trigger. | Opt-in only (`[profile]` extra; zero cost when off) |
-| **Instrumentation Data** | Unified structured `MonitorRecord` envelope with pluggable sinks: `JsonlSink` (offline analysis), `ConsoleSink` (live dev), `RecordingSink` (assertions/replay), and optional `OtlpSink` (`[otel]` extra). | Pluggable at composition root |
+## 6. Open Questions for Review
 
-### 4.3 Core Design Guardrail
-
-* **`ed-monitor` core** depends only on the Python standard library and `ed-rules`.
-* Heavy backends (`psutil`, `opentelemetry-sdk`, profilers) are strictly gated behind optional extras so `ed-app` only ships what is explicitly enabled.
-
-## 5. Open Questions for Review
-
-1. Should `ed-rules` support async rule predicates (`async def when(...)`), or remain strictly synchronous and pure-CPU (recommended for deterministic, sub-millisecond evaluation)?
-2. Should `ed-monitor`'s `MonitorBus` default to synchronous non-blocking fan-out with a bounded drop-oldest queue for slow sinks?
-3. Should `ed-rules` be scaffolded first as a standalone repository (`mnaatjes/ed-rules`) before `ed-monitor` (`mnaatjes/ed-monitor`)?
+1. Should `ed-rules` remain strictly synchronous and pure-CPU (recommended for deterministic, sub-millisecond evaluation), or also support `async def` predicates?
+2. Should `ed-rules` be scaffolded first as a standalone repository (`mnaatjes/ed-rules`) before `ed-monitor` (`mnaatjes/ed-monitor`)?
