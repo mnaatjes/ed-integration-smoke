@@ -58,6 +58,21 @@ Tagging emitted records with the telemetry `event_id` (propagated across `asynci
 | **`ed-state-client` hydration** | Hydrated `ed-models` events, `GameState` before/after deltas, reduction duration (ms). | Pass-through tap around `state_client.apply(event)` or state-change callback. |
 | **`ed-rules` decisions** | `Decision(policy, matched, reason)` batches and rule evaluation duration (ms). | Injected via `ed-rules`'s `DecisionObserver` protocol. |
 
+### 3.1 Canonical `MonitorRecord` Envelope
+
+All tapped streams, `Decision` emissions, and internal probes normalize into a single immutable `MonitorRecord` dataclass so downstream sinks, live graphing displays, and middleware calculators consume one predictable schema:
+
+| Field | Type | Derivation & Fixed Rules |
+| :--- | :--- | :--- |
+| **`timestamp_ns`** | `int` | Monotonic/wall-clock nanosecond timestamp at emission. |
+| **`source`** | `str` | Explicit dot-delimited producer identifier (`"<package>.<component>"`, e.g., `"ed_telemetry.sse"`, `"ed_state_client.reduce"`, `"ed_rules.ed_connector"`, `"ed_monitor.loop_lag"`), configured when attaching the tap, observer, or probe. |
+| **`kind`** | `MonitorKind` (`StrEnum`) | Fixed 5-value taxonomy: `"telemetry"`, `"state_delta"`, `"decision"`, `"metric"`, `"profile"`. |
+| **`correlation_id`** | `str \| None` | Derived from the triggering `ed-telemetry` `event_id` and propagated across `asyncio` tasks via `contextvars.ContextVar` (`None` for unattached background probes). |
+| **`subject_id`** | `str` | Emission's own identity: `event_id` (`telemetry`), `<event_type>` (`state_delta`), `<namespace>.<rule_id>` (`decision`), or `ed_monitor.<probe>.<metric>` (`metric` / `profile`, e.g., `ed_monitor.loop_lag.p95_ms`). |
+| **`payload`** | `Mapping[str, Any]` | Structured, JSON-serializable values ready for graphing, SLI aggregation, or JSONL export. |
+
+**Storage Boundary:** `ed-monitor` does **not** own general-purpose database or corpus storage; it decouples observation from persistence by emitting `MonitorRecord`s to pluggable sinks (`ConsoleSink`, `JsonlSink`, `RecordingSink`, optional `OtlpSink`).
+
 ## 4. Capability Mapping & Overhead Guardrails
 
 `ed-monitor` separates **always-on lightweight telemetry** from **opt-in heavy profiling** using optional `pyproject.toml` extras (`ed-monitor[profile]`, `ed-monitor[otel]`):
