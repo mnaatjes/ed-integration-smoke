@@ -77,7 +77,7 @@ Tagging emitted records with the telemetry `event_id` (propagated across `asynci
 
 ## 5. Related RFCs
 
-* **RFC 0010 (`architecture/rfcs/0010_ed_rules_and_ed_monitor_architecture.md`):** Defines `ed-rules` (`Decision`, `RuleTable`, `evaluate_rules`, and the `DecisionObserver` port).
+* **RFC 0010 (`architecture/rfcs/0010_ed_rules_declarative_engine_architecture.md`):** Defines `ed-rules` (`Decision`, `RuleTable`, `evaluate_rules`, and the `DecisionObserver` port).
 
 ## 6. Open Questions for Review
 
