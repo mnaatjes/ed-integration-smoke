@@ -99,6 +99,14 @@ def eddn_dispatch_rules() -> RuleTable:
 * **`INV-RUL-TOG-01` (Observer Swap Purity):** Swapping `ed-monitor`'s `MonitorBus` for `NullObserver` must never alter `evaluate()` return values (`list[Decision]`) or application behavior. Enforced via contract tests asserting identical `Decision` outputs under `NullObserver` and `RecordingObserver`.
 * **`INV-RUL-TOG-02` (Critical vs. Advisory Gating):** Rules marked `critical=True` (e.g., blocking beta saves from EDDN) **cannot** be disabled (`RuleTableError` raised if `critical=True` and `enabled=False`, and runtime disable switches skip critical rules). Only advisory (`critical=False`) rules or tables may be toggled off to conserve resources.
 
+### 3.6 Invariant Enforcement Layers (Library vs. Consumer Repo)
+
+| Enforcement Layer | Covered Invariants | Implementation Mode |
+| :--- | :--- | :--- |
+| **`ed-rules` Library (Automatic)** | `INV-RUL-NS-01`, `INV-RUL-ID-01`, `INV-RUL-FN-01`, `INV-RUL-IMM-01`, `INV-RUL-TOG-02` | Enforced directly inside `Rule.__post_init__` and `RuleTableBuilder.build()`. Any consuming `ed-*` package gets fail-fast `RuleTableError` enforcement automatically at import/build/test time without extra CI scripts. |
+| **`ed_rules.testing` (Consumer `pytest`)** | `INV-RUL-TOG-01` & table validity | Shipped inside `ed-rules` (`assert_valid_rule_table`, `RecordingObserver`) and invoked by the consuming `ed-*` package's own `pytest` suite. |
+| **Consuming `ed-*` Repo Gates** | `INV-RUL-HEX-01`, `INV-RUL-HEX-02` | Enforced by the consuming package's own `.importlinter` and `tests/architecture/test_boundaries.py` (scaffolded by `python-hexagonal-template`). |
+
 ## 4. Rule Table Ownership, Properties & Boundaries
 
 Each `ed-*` package that makes policy or gating decisions owns and declares its own `RuleTable` locally (packages without policy branching, such as `ed-models`, do not need one). A single shared `DecisionObserver` (from `ed-monitor`, RFC 0011) is injected at the composition root (`ed-app`) to observe all tables.
