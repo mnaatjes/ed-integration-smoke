@@ -59,10 +59,11 @@ sequenceDiagram
 * Update `ed-integration-smoke/pyproject.toml` (`dependencies` + `[tool.uv.sources]` pinned to `v0.1.0` / `main` tags).
 * Run `uv sync` (or `uv lock && uv sync`) to install all three packages into `.venv/`.
 
-### Step 2: Wire `ed-monitor` + `ed-probes` for Live Display Output
-* Instantiate `MonitorBus` with `ConsoleSink` (stderr/stdout) and optional `JsonlSink(".local/metrics.jsonl")`.
+### Step 2: Wire `ed-monitor` + `ed-probes` into `ed-smoke-harness`
+* Inside `ed-smoke-harness`, instantiate `MonitorBus` with `JsonlSink(".local/metrics.jsonl")` (and optional `ConsoleSink` via `--monitor-console`).
 * Wrap the SSE ingest stream with `time_stream(..., source="ed_telemetry.sse", name="sse_ingest_ms", emitter=bus.emit)` and `state_client.apply` with `time_call(..., source="ed_state_client", name="apply_event_ms", emitter=bus.emit)`.
-* Start `LoopLagProbe(bus.emit)` and `ResourceProbe(bus.emit)` during the smoke session and call `bus.close()` on teardown.
+* Start `LoopLagProbe(bus.emit)` and `ResourceProbe(bus.emit)` during the smoke session, pass `DecisionObserverAdapter(bus)` to any `ed-rules` evaluation, and call `bus.close()` on teardown.
+* **Live tail in a second terminal:** Run `tail -f .local/metrics.jsonl` (or `tail -f .local/metrics.jsonl | jq .`) while `ed-smoke-harness` runs to observe live `MetricRecord`s without cluttering harness stdout.
 * Verify with a unit/smoke test using `RecordingSink`.
 
 ### Step 3: Run `ed-rules` `scan_package.py`
