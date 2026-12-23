@@ -58,6 +58,7 @@ def _build_parser() -> argparse.ArgumentParser:
     start_p.add_argument("--skip-preflight", action="store_true")
     start_p.add_argument("--no-mirror", action="store_true")
     start_p.add_argument("--monitor-console", action="store_true")
+    start_p.add_argument("--otlp", action="store_true")
     start_p.add_argument("--metrics-path", type=Path, default=Path(".local/metrics.jsonl"))
 
     # 2. check
@@ -190,6 +191,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
     monitor = HarnessMonitor(
         metrics_path=args.metrics_path,
         console_output=args.monitor_console,
+        otlp=args.otlp,
     )
     supervisor = ForegroundSupervisor(
         workers=workers,

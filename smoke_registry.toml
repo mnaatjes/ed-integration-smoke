@@ -75,3 +75,10 @@ args = [
     "--telemetry-version", "{telemetry_version}",
 ]
 restart_on_failure = true
+
+[[workers]]
+name = "monitor_worker"
+module = "ed_smoke_harness.workers.monitor_worker"
+enabled = true
+profiles = ["default"]
+args = ["--metrics-path", ".local/metrics.jsonl"]

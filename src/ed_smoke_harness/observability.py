@@ -16,6 +16,7 @@ class HarnessMonitor:
         *,
         metrics_path: Path | None = Path(".local/metrics.jsonl"),
         console_output: bool = False,
+        otlp: bool = False,
         extra_sinks: tuple[MetricSinkPort, ...] = (),
         loop_interval_s: float = 1.0,
         resource_interval_s: float = 5.0,
@@ -25,6 +26,21 @@ class HarnessMonitor:
             self.bus.subscribe(JsonlSink(metrics_path))
         if console_output:
             self.bus.subscribe(ConsoleSink())
+        if otlp:
+            from ed_monitor.adapters.driven.otlp_sink import OtlpSink
+            from opentelemetry import metrics
+            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
+                OTLPMetricExporter,
+            )
+            from opentelemetry.sdk.metrics import MeterProvider
+            from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+
+            reader = PeriodicExportingMetricReader(
+                OTLPMetricExporter(endpoint="http://localhost:4317", insecure=True),
+                export_interval_millis=2000,
+            )
+            metrics.set_meter_provider(MeterProvider(metric_readers=[reader]))
+            self.bus.subscribe(OtlpSink(), queued=False)
         for sink in extra_sinks:
             self.bus.subscribe(sink)
 
