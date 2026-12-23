@@ -57,6 +57,8 @@ def _build_parser() -> argparse.ArgumentParser:
     start_p.add_argument("--only", nargs="+", default=())
     start_p.add_argument("--skip-preflight", action="store_true")
     start_p.add_argument("--no-mirror", action="store_true")
+    start_p.add_argument("--monitor-console", action="store_true")
+    start_p.add_argument("--metrics-path", type=Path, default=Path(".local/metrics.jsonl"))
 
     # 2. check
     check_p = sub.add_parser(
@@ -183,12 +185,19 @@ def _cmd_start(args: argparse.Namespace) -> int:
         "db_dir": registry.db_dir,
         "telemetry_version": resolved_telemetry_version,
     }
+    from ed_smoke_harness.observability import HarnessMonitor
+
+    monitor = HarnessMonitor(
+        metrics_path=args.metrics_path,
+        console_output=args.monitor_console,
+    )
     supervisor = ForegroundSupervisor(
         workers=workers,
         context=context,
         log_dir=Path(registry.log_dir),
         db_dir=Path(registry.db_dir),
         mirror_logs=not args.no_mirror,
+        monitor=monitor,
     )
     summaries = asyncio.run(supervisor.run())
 
