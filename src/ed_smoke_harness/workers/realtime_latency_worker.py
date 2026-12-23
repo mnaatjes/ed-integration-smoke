@@ -192,7 +192,6 @@ async def _run_worker(args: argparse.Namespace) -> int:
                     events=len(tracker.e2e_samples_ms),
                     p50_ms=round(p50, 3),
                     p95_ms=round(p95, 3),
-                    p99_ms=round(p99, 3),
                     mutated=tracker.mutated_count,
                     noop=tracker.noop_count,
                     gaps=tracker.gap_count,
