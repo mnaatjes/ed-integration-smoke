@@ -28,6 +28,13 @@ dependencies = [
     "textual>=1.0.0",
 ]
 
+[project.optional-dependencies]
+prototypes = [
+    "bayesian-pipeline",
+    "exobio-scout",
+    "frontier-scout",
+]
+
 [project.scripts]
 ed-smoke-session = "ed_smoke_harness.cli:main"
 
@@ -49,6 +56,9 @@ ed-telemetry = { git = "https://github.com/mnaatjes/ed-telemetry.git", rev = "v1
 ed-monitor = { git = "https://github.com/mnaatjes/ed-monitor.git", tag = "v0.1.0" }
 ed-probes = { git = "https://github.com/mnaatjes/ed-probes.git", branch = "main" }
 ed-rules = { git = "https://github.com/mnaatjes/ed-rules.git", tag = "v0.2.0" }
+bayesian-pipeline = { path = "scripts/prototypes/bayesian_pipeline", editable = true }
+exobio-scout = { path = "scripts/prototypes/exobio_scout", editable = true }
+frontier-scout = { path = "scripts/prototypes/frontier_scout", editable = true }
 
 [dependency-groups]
 dev = [
