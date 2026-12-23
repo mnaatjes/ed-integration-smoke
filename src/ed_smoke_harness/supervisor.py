@@ -45,6 +45,7 @@ class ForegroundSupervisor:
         grace_timeout_s: float = 5.0,
         max_restarts: int = 3,
         output_stream: TextIO | None = None,
+        monitor: object | None = None,
     ) -> None:
         self._workers = workers
         self._context = context
@@ -54,6 +55,7 @@ class ForegroundSupervisor:
         self._grace_timeout_s = grace_timeout_s
         self._max_restarts = max_restarts
         self._console = Console(file=output_stream or sys.stdout, highlight=False, soft_wrap=True)
+        self._monitor = monitor
 
     def _emit_supervisor(self, message: str, *, style: str = "dim") -> None:
         line = Text()
@@ -85,14 +87,21 @@ class ForegroundSupervisor:
             except (NotImplementedError, RuntimeError):
                 pass
 
+        if self._monitor is not None and hasattr(self._monitor, "start"):
+            self._monitor.start()
         try:
             tasks = [
                 asyncio.create_task(self._supervise_worker(spec, stop_event))
                 for spec in self._workers
             ]
             results = await asyncio.gather(*tasks)
+            if self._monitor is not None and hasattr(self._monitor, "record_worker_exit"):
+                for r in results:
+                    self._monitor.record_worker_exit(r.name, r.exit_code, r.duration_s)
             return tuple(results)
         finally:
+            if self._monitor is not None and hasattr(self._monitor, "stop"):
+                self._monitor.stop()
             for sig in installed_signals:
                 with contextlib.suppress(NotImplementedError, RuntimeError):
                     loop.remove_signal_handler(sig)
