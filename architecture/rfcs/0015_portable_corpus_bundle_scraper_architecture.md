@@ -53,3 +53,12 @@ status: "draft"
 | **`harvested_at`, `received_at`, `recorded_at`, `session_id`, `session_uuid`** | `corpus_cache.db` / `diagnostics.db` | Ephemeral local harness run IDs and wall-clock scrape times unrelated to game/telemetry semantics. |
 | **`rss_mb`, `loop_lag_ms`, `worker_duration_ms`** | `.local/metrics.jsonl` | Local supervisor/harness process health metrics, not game-data or `ed-telemetry` contract behavior. |
 | **`exobio_bayesian_resolutions` (`posterior`, `priors_used`)** | `diagnostics.db` | Prototype-specific (`exobio_scout`) derived math outputs, not `ed-models` or `ed-telemetry` wire contracts. |
+
+## 6. Downstream End-Use & Analysis Matrix
+
+| End-Use | Responsible Package | Bundle Inputs Used | Analysis & Derivation Processes |
+| :--- | :--- | :--- | :--- |
+| **1. Schema accuracy & missing `ed-models`** | **`ed-models`** | `property_inventory.json`, `hydrated_observations` (`is_generic_fallback`), `facsimiles/` | Field-diffing against Pydantic models, enum/type range validation, and identifying unmapped or generic-fallback event types. |
+| **2. Deterministic derivation & mutexes** | **`ed-state-client`** | `frequencies.json` (`event_relationships`, `mutually_exclusive`, `avg_delta_ms`), `facsimiles/` | Co-occurrence graph analysis, mutual-exclusion detection, and reducer state-transition verification. |
+| **3. Live simulation & synthetic streams** | **`ed-sdk`** *(future)* | `frequencies.json`, `facsimiles/<topic>.jsonl` | Frequency-weighted event sampling, inter-event delay modeling, and synthetic `ed-telemetry` / `Status.json` / journal log generation. |
+| **4. Portable CI test fixtures** | **`ed-sdk`** *(and `ed-schema`)* | `facsimiles/<topic>.jsonl`, `diagnostic_anomalies` | Payload deduplication, PII/host redaction verification, and positive/negative contract fixture packaging for downstream `dev` dependencies. |
