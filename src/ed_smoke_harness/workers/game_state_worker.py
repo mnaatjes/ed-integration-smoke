@@ -101,7 +101,21 @@ async def run_game_state_worker(
         api_key=api_key,
     )
 
+    from ed_monitor import DecisionObserverAdapter, JsonlSink, MonitorBus
+    from ed_probes import time_call
+
+    monitor_bus = MonitorBus()
+    monitor_bus.subscribe(JsonlSink(Path(".local/metrics.jsonl")))
+    decision_observer = DecisionObserverAdapter(monitor_bus, source="ed_rules.ed_state_client")
+
     state_client = create_state_client()
+    state_client._observer = decision_observer
+    state_client.apply = time_call(
+        state_client.apply,
+        source="ed_state_client",
+        name="apply_event_ms",
+        emitter=monitor_bus.emit,
+    )
     event_client = create_event_client(config=config, raw_stream=raw_stream)
     session_uuid = f"game-state-{uuid.uuid4().hex[:12]}"
     db_path = Path(args.db_path)
@@ -161,6 +175,7 @@ async def run_game_state_worker(
             events_seen += 1
             last_event_name = name
             state_client.apply(event)
+            monitor_bus.flush()
             store.record_event_count(
                 session_id=session_id,
                 event_type=name,
