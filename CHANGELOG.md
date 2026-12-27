@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
-- Added Diátaxis how-to guide [`docs/how-to/collect_and_view_telemetry_in_grafana.md`](docs/how-to/collect_and_view_telemetry_in_grafana.md) covering *Elite Dangerous* + `ed-harness` capture, `observability/` stack startup, and ADHD-friendly Grafana Web UI workflows.
+- Implemented `scripts/session.py` control-plane launcher (`live`, `replay`, `export`, `down`) with `<2s` `ed-telemetry` & port `3000`/`4317` preflight checks, `SessionStatus` + `SessionPresenter` (local & LAN Grafana URLs), and `tests/unit/test_session_launcher.py` ([RFC 0021](architecture/rfcs/0021_workbench_session_launcher_and_regime_orchestration.md), [ADR 0038](architecture/adr/0038_workbench_session_launcher_and_regime_orchestration.md), [SDD-015](architecture/designs/SDD-015_workbench_session_launcher_and_regime_orchestration.md)).
+- Added `session.yaml` (default `michael-desktop:8080`, JSONL + SQLite + OTLP enabled) and `bundles.yaml` (declarative Stage 2 export profiles) with `pyyaml>=6.0`.
+- Added Diátaxis documentation [`docs/how-to/run_workbench_sessions.md`](docs/how-to/run_workbench_sessions.md) and [`docs/reference/session_cli_and_config.md`](docs/reference/session_cli_and_config.md), and updated [`docs/how-to/collect_and_view_telemetry_in_grafana.md`](docs/how-to/collect_and_view_telemetry_in_grafana.md).
 
 ## [0.3.1] - 2026-12-27
 
