@@ -54,8 +54,9 @@ scripts/
    * Default to `box=None` with `pad_edge=False` and `padding=(0, 2, 0, 0)` for clean copy-pasteable output over SSH terminals.
    * Use padded `rich.rule.Rule` headers for section breaks.
 3. **Machine-Readable & `NO_COLOR` Support (`console.py`):**
-   * Respect `NO_COLOR` (`https://no-color.org/`) and non-TTY stdout automatically.
-   * Support `--json` output mode across tailers and status tools for piping to `jq` or scripts.
+   * **Standard `NO_COLOR` contract (`https://no-color.org/`):** When `NO_COLOR` is present in the environment and not an empty string (regardless of value, including `"0"` or `"1"`), disable ANSI color escape codes. When `NO_COLOR` is unset or `""`, apply normal TTY color rules.
+   * **Native `rich` implementation (`rich >= 11.2.0`):** `scripts/lib/ui/console.py` relies on `rich.console.Console` (which implements `self._environ.get("NO_COLOR", "") != ""` natively) and passes `no_color=True if cli_no_color else None` so `--no-color` overrides `NO_COLOR` without breaking env-var auto-detection.
+   * **Non-TTY & `--json`:** Disable ANSI color automatically on non-TTY streams and `TERM=dumb`, and support `--json` output mode across tailers and status tools for piping to `jq` or scripts.
 
 ### 3.1 Event Line Formatting Convention (Anatomy)
 
@@ -94,5 +95,5 @@ Live tailers (such as `scripts/analytics/tail_events.py`) follow a compact, grep
 ## 6. Next Steps
 
 1. Review and refine RFC 0022.
-2. Implement `scripts/lib/ui/` and `scripts/lib/tailers.py` with unit tests in `tests/unit/`.
+2. Implement `scripts/lib/ui/` and `scripts/lib/tailers.py` with unit tests in `tests/unit/` (including `NO_COLOR=""`, `NO_COLOR="0"`, `NO_COLOR="1"`, and `--no-color` cases).
 3. Migrate `scripts/analytics/` tailers and `scripts/session.py`'s `SessionPresenter` to `scripts/lib/ui/`.
