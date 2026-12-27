@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+### Removed
+- Deprecated and removed `prototypes/ui_workbench/` and dependent `preview_*` tests ahead of the standalone `ed-ui` refactor ([ADR 0037](architecture/adr/0037_deprecate_ui_workbench_prototypes.md)).
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
