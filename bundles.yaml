@@ -1,0 +1,26 @@
+profiles:
+  default:
+    source_dir: ".local/captures"
+    calculators: "all"
+    categories: []
+    compress: false
+
+  exobio_audit:
+    source_dir: ".local/captures"
+    calculators:
+      - CoOccurrenceCalculator
+      - FrequencyCalculator
+      - HydrationCoverageCalculator
+    categories:
+      - raw_telemetry
+      - hydrated_model
+    compress: false
+
+  latency_audit:
+    source_dir: ".local/captures"
+    calculators:
+      - FrequencyCalculator
+      - PayloadSizeAndDedupCalculator
+      - SessionProgressionCalculator
+    categories: []
+    compress: false

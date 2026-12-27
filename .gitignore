@@ -59,6 +59,7 @@ Thumbs.db
 .local/
 .agents/
 .scratch/
+session.local.yaml
 logs/
 observability/volumes/
 observability/grafana/data/
