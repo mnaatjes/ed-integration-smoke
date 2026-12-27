@@ -45,7 +45,7 @@ Adopt a thin, single-file control-plane launcher at `scripts/session.py` governe
 ### 2.3 Default Execution Flow & Sinks (`live` & `replay`)
 
 * **`live` default flow:** Runs `<2s` preflight against `ed-telemetry`, starts or resumes `observability/docker-compose.yml` (`otel-lgtm` for Grafana/OpenTelemetry unless `--no-otel` is passed), and launches `ed-harness capture`.
-* **`live` default sinks:** **JSONL + OTLP** are enabled by default (`--out .local/captures/session_<YYYYMMDD_HHMMSS>.jsonl` and `--otlp http://localhost:4317`). **SQLite** (`--sqlite`) is opt-in (or enabled via `capture.sqlite: true` in `session.yaml`) to avoid duplicating every raw JSONL session into `.db` files unless needed; `ed-harness` has no separate non-delimited `JSON` sink.
+* **`live` default sinks:** **JSONL + SQLite + OTLP** are all enabled by default (`--out .local/captures/session_<YYYYMMDD_HHMMSS>.jsonl`, `--sqlite .local/captures/session_<YYYYMMDD_HHMMSS>.db`, and `--otlp http://localhost:4317`). Disable SQLite with `--no-sqlite` (or `capture.sqlite: false` in `session.yaml`) and OTLP with `--no-otel` (or `otel.enabled: false`). *(`ed-harness` has no separate non-delimited `JSON` sink.)*
 * **`replay` defaults:** `--no-otel` by default unless `--otel` is passed.
 
 ### 2.4 Declarative Bundle Export (`bundles.yaml`)
