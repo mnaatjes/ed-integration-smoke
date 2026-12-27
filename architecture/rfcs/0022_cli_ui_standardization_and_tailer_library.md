@@ -1,0 +1,83 @@
+---
+title: "RFC 0022: CLI UI Standardization and Shared Tailer Library"
+tags: ["rfc", "ed-integration-smoke", "cli", "rich", "ui", "scripts"]
+created_at: "2026-12-27"
+last_updated_at: "2026-12-27"
+status: "draft"
+---
+
+# RFC 0022: CLI UI Standardization and Shared Tailer Library
+
+* **Status:** Draft
+* **Date:** 2026-12-27
+* **Author:** `@mnaatjes`
+* **References:**
+  * `architecture/rfcs/0021_workbench_session_launcher_and_regime_orchestration.md`
+  * `architecture/adr/0036_workbench_directory_topology_and_legacy_cleanup.md`
+
+---
+
+## 1. Context and Problem Statement
+
+`ed-integration-smoke` includes multiple terminal utilities (`scripts/analytics/tail_events.py`, `scripts/analytics/tail_otel.py`, `scripts/analytics/watch_state.py`, `dashboards/replay_explorer.py`, and the proposed `scripts/session.py` launcher). Currently, each script defines its own Rich console setup, color choices, table styles, and HTTP/SSE connection flags independently.
+
+This RFC proposes extracting a lightweight, reusable CLI presentation and tailer library under `scripts/lib/` so all workbench CLIs share consistent formatting, semantic color conventions, and non-interactive/SSH compatibility without introducing a heavy `src/` framework.
+
+---
+
+## 2. Proposed Structure (`scripts/lib/`)
+
+```text
+scripts/
+├── lib/
+│   ├── __init__.py
+│   ├── ui/
+│   │   ├── __init__.py
+│   │   ├── theme.py          # Semantic Rich Theme tokens & NO_COLOR support
+│   │   ├── components.py     # Borderless key-value tables, Rule dividers, status badges
+│   │   └── console.py        # Shared Console factory (TTY / SSH / --json detection)
+│   └── tailers.py            # Shared CLI flags (--url, --endpoint, --json), SSE/HTTP helpers
+├── analytics/
+│   ├── tail_events.py
+│   ├── tail_otel.py
+│   └── watch_state.py
+└── session.py                # Proposed in RFC 0021 (consumes SessionPresenter -> scripts/lib/ui/)
+```
+
+---
+
+## 3. CLI UI Conventions & Semantic Language
+
+1. **Semantic Color Tokens (`theme.py`):**
+   * `ok` / `pass` (`bold green`), `warn` (`yellow`), `err` (`bold red`), `info` / `accent` (`cyan`), `muted` / `ts` (`dim`), `label` (`bold white`).
+2. **Borderless Tables & `Rule` Dividers (`components.py`):**
+   * Default to `box=None` with `pad_edge=False` and `padding=(0, 2, 0, 0)` for clean copy-pasteable output over SSH terminals.
+   * Use padded `rich.rule.Rule` headers for section breaks.
+3. **Machine-Readable & `NO_COLOR` Support (`console.py`):**
+   * Respect `NO_COLOR` (`https://no-color.org/`) and non-TTY stdout automatically.
+   * Support `--json` output mode across tailers and status tools for piping to `jq` or scripts.
+
+---
+
+## 4. Shared Tailer Base (`scripts/lib/tailers.py`)
+
+* **Standardized Connection Flags:** `--url` (default `http://michael-desktop:8080` or `ED_TELEMETRY_URL`), `--endpoint`, `--api-key`, `--json`, and `--limit`.
+* **Graceful Shutdown & Error Reporting:** Unified `KeyboardInterrupt` handling, actionable HTTP connection error messages, and consistent exit codes.
+
+---
+
+## 5. Professional CLI UI References
+
+* **Command Line Interface Guidelines:** [https://clig.dev/](https://clig.dev/)
+* **Rich Documentation (Tables, Rules, Themes, Live):** [https://rich.readthedocs.io/en/stable/](https://rich.readthedocs.io/en/stable/)
+* **`NO_COLOR` Standard:** [https://no-color.org/](https://no-color.org/)
+* **Twelve-Factor App (Logs & Config):** [https://12factor.net/](https://12factor.net/)
+* **Typer CLI Conventions:** [https://typer.tiangolo.com/](https://typer.tiangolo.com/)
+
+---
+
+## 6. Next Steps
+
+1. Review and refine RFC 0022.
+2. Implement `scripts/lib/ui/` and `scripts/lib/tailers.py` with unit tests in `tests/unit/`.
+3. Migrate `scripts/analytics/` tailers and `scripts/session.py`'s `SessionPresenter` to `scripts/lib/ui/`.
