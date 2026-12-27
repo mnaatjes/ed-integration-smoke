@@ -42,9 +42,10 @@ Adopt a thin, single-file control-plane launcher at `scripts/session.py` governe
 * **Startup Preflight (`<2s`):** Verifies `ed-telemetry` HTTP `/api/v1/health` (in `live` mode), Docker `otel-lgtm` readiness on ports `3000`/`4317` (when `--otel` is enabled), or corpus file existence (in `replay` mode).
 * **Minimal Presentation Layer:** Terminal rendering sits behind a swappable `SessionStatus` + `SessionPresenter` boundary using `rich`, accommodating future migration to `scripts/lib/ui/` ([RFC 0022](file:///home/michael/src/github.com/mnaatjes/ed-integration-smoke/architecture/rfcs/0022_cli_ui_standardization_and_tailer_library.md)) without altering orchestration logic.
 
-### 2.3 Default Sinks (`live` & `replay`)
+### 2.3 Default Execution Flow & Sinks (`live` & `replay`)
 
-* **`live` defaults:** JSONL sink enabled (`.local/captures/session_<YYYYMMDD_HHMMSS>.jsonl`), OTLP enabled (`http://localhost:4317`, starting `observability/docker-compose.yml` unless `--no-otel`), SQLite opt-in (`--sqlite`).
+* **`live` default flow:** Runs `<2s` preflight against `ed-telemetry`, starts or resumes `observability/docker-compose.yml` (`otel-lgtm` for Grafana/OpenTelemetry unless `--no-otel` is passed), and launches `ed-harness capture`.
+* **`live` default sinks:** **JSONL + OTLP** are enabled by default (`--out .local/captures/session_<YYYYMMDD_HHMMSS>.jsonl` and `--otlp http://localhost:4317`). **SQLite** (`--sqlite`) is opt-in (or enabled via `capture.sqlite: true` in `session.yaml`) to avoid duplicating every raw JSONL session into `.db` files unless needed; `ed-harness` has no separate non-delimited `JSON` sink.
 * **`replay` defaults:** `--no-otel` by default unless `--otel` is passed.
 
 ### 2.4 Declarative Bundle Export (`bundles.yaml`)
@@ -63,6 +64,14 @@ Adopt a thin, single-file control-plane launcher at `scripts/session.py` governe
   * Host: `michael-desktop` (`michael-desktop.lan`, `192.168.1.214`)
   * Port / Health Endpoint: `http://michael-desktop:8080/api/v1/health` (`ed-telemetry` `v1.2.2`, `status: ok`)
   * Auth: No API key required by default (`api_key: null`; test keys supplied via `ED_TELEMETRY_API_KEY`, `--api-key`, or gitignored `session.local.yaml`).
+
+### 2.6 Accompanying User-Facing Diátaxis Documentation
+
+Implementation of `scripts/session.py` must ship with the following user-facing documentation under `docs/`:
+
+1. **`docs/how-to/run_workbench_sessions.md`** (*How-To*): Step-by-step workflows for starting/stopping `live`, `replay`, and `export` sessions, editing `session.yaml` / `session.local.yaml` (`ed-telemetry` URL, port, API key), and configuring `bundles.yaml` profiles.
+2. **`docs/reference/session_cli_and_config.md`** (*Reference*): Complete CLI subcommand/flag reference (`live`, `replay`, `export`, `down`), `session.yaml` and `bundles.yaml` schemas, configuration precedence rules, and available `ed_harness.core.calculators` + `DataCategory` values.
+3. **`docs/how-to/collect_and_view_telemetry_in_grafana.md`** (*How-To update*): Update Section 3 to show `scripts/session.py live` as the primary workflow alongside manual `ed-harness capture`.
 
 ---
 
