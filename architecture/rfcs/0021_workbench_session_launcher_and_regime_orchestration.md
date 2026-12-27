@@ -114,6 +114,30 @@ Passing 6–8 calculator names on every CLI invocation is error-prone. `scripts/
    * `--categories`: Filter by `ed_harness.DataCategory` (`raw_telemetry`, `hydrated_model`, `rule_outcome`, `observability_metric`).
    * `--source-dir` (default `.local/captures`), `--out` (default `.local/bundles/<timestamp>`), and `--compress` (`.jsonl.gz`).
 
+### 4.4 Session Configuration & Precedence (`session.yaml`)
+
+`scripts/session.py` should load connection and sink defaults from a YAML config file (`session.yaml`, with an optional gitignored `session.local.yaml` or `--config <path>` override) so switching between `michael-desktop`, localhost, or API-key-protected servers does not require editing code or repeating flags:
+
+```yaml
+telemetry:
+  url: "http://michael-desktop:8080"
+  api_key: null          # Optional; prefer ED_TELEMETRY_API_KEY or --api-key for secrets
+otel:
+  enabled: true
+  endpoint: "http://localhost:4317"
+capture:
+  out_dir: ".local/captures"
+  sqlite: false
+```
+
+**Configuration Precedence (highest wins):**
+1. **CLI Flags:** `--url`, `--api-key`, `--no-otel`, `--out`, `--sqlite`
+2. **Environment Variables:** `ED_TELEMETRY_URL`, `ED_TELEMETRY_API_KEY`
+3. **YAML Config:** `--config <path>` -> `session.local.yaml` (gitignored) -> `session.yaml`
+4. **Built-in Defaults:** `http://localhost:8080`, `.local/captures/`, OTLP `http://localhost:4317`
+
+*(Secrets Hygiene: Keep `session.yaml` free of real API keys; pass test keys via `ED_TELEMETRY_API_KEY`, `--api-key`, or gitignored `session.local.yaml`.)*
+
 ---
 
 ## 5. Execution Flow & Live Health Monitoring
