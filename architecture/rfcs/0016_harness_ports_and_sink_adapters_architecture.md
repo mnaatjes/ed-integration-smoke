@@ -32,20 +32,28 @@ flowchart LR
         MON["ed-probes / ed-monitor (MetricRecord)"]
     end
 
-    subgraph Core["ed-harness Core (Port Contracts)"]
+    subgraph Core["Stage 1: Live Stream (ed-harness Core Ports)"]
         ING["IngressPort[T]"]
         SNK["DataSinkPort[T]"]
-        EXP["BundleExportPort"]
         ING --> SNK
-        SNK --> EXP
     end
 
     subgraph Adapters["Driven Sink Adapters"]
-        JSONL["JsonlSinkAdapter"]
-        PARQ["ParquetSinkAdapter"]
-        SQL["SqliteSinkAdapter"]
-        OTLP["OtlpSinkAdapter"]
         COMP["CompositeSinkAdapter (Fan-Out)"]
+        JSONL["JsonlSinkAdapter (.jsonl)"]
+        PARQ["ParquetSinkAdapter (.parquet)"]
+        SQL["SqliteSinkAdapter (.db)"]
+        OTLP["OtlpSinkAdapter (OTLP)"]
+        COMP --> JSONL
+        COMP --> PARQ
+        COMP --> SQL
+        COMP --> OTLP
+    end
+
+    subgraph Export["Stage 2: Offline / Post-Run"]
+        EXP["BundleExportPort"]
+        BUNDLE["Portable Corpus Bundle (RFC 0015)"]
+        EXP --> BUNDLE
     end
 
     TEL --> ING
@@ -54,10 +62,10 @@ flowchart LR
     MON --> ING
 
     SNK --> COMP
-    COMP --> JSONL
-    COMP --> PARQ
-    COMP --> SQL
-    COMP --> OTLP
+
+    JSONL -. "reads stored corpus" .-> EXP
+    PARQ -. "reads stored corpus" .-> EXP
+    SQL -. "reads stored corpus" .-> EXP
 ```
 
 ## 3. Core Port Contracts
