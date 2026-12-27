@@ -1,0 +1,47 @@
+"""Unit tests for scripts.lib.tailers."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from scripts.lib.tailers import TailConfig, TailView, find_latest_capture, run_tail
+from scripts.lib.ui import OutputMode, create_console
+
+
+def test_find_latest_capture_returns_newest(tmp_path: Path) -> None:
+    older = tmp_path / "session_20260101_000001.jsonl"
+    newer = tmp_path / "session_20260101_000002.jsonl"
+    older.write_text('{"event": "A"}\n', encoding="utf-8")
+    time.sleep(0.02)
+    newer.write_text('{"event": "B"}\n', encoding="utf-8")
+    assert find_latest_capture(tmp_path) == newer
+
+
+def test_find_latest_capture_missing_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        find_latest_capture(tmp_path / "missing")
+    with pytest.raises(FileNotFoundError):
+        find_latest_capture(tmp_path)
+
+
+def test_run_tail_sink_json_and_plain(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    sink = tmp_path / "session_20260101_000001.jsonl"
+    sink.write_text(
+        '{"timestamp": "2026-12-27T10:00:00Z", "event": "FSDJump", "StarSystem": "Sol"}\n',
+        encoding="utf-8",
+    )
+
+    cfg = TailConfig(view=TailView.SINK, file_path=sink, limit=1, mode=OutputMode.JSON)
+    assert run_tail(cfg, create_console(no_color=True)) == 0
+    out = capsys.readouterr().out.strip()
+    assert json.loads(out)["event"] == "FSDJump"
+
+    cfg_plain = TailConfig(view=TailView.SINK, file_path=sink, limit=1, mode=OutputMode.PLAIN)
+    assert run_tail(cfg_plain, create_console(no_color=True)) == 0
+    out_plain = capsys.readouterr().out.strip()
+    assert "event=FSDJump" in out_plain
+    assert "StarSystem=Sol" in out_plain

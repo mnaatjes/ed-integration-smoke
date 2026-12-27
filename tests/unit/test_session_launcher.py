@@ -130,3 +130,29 @@ def test_check_port_available_detects_bound_port() -> None:
         sock.bind(("127.0.0.1", 0))
         bound_port = sock.getsockname()[1]
         assert check_port_available(bound_port, host="127.0.0.1") is False
+
+
+def test_main_empty_args_and_help_routing(capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.session import main
+
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    assert "session.py --help" in out
+
+    assert main(["help"]) == 0
+    assert "Examples:" in capsys.readouterr().out
+
+    assert main(["help", "live"]) == 0
+    assert "--no-otel" in capsys.readouterr().out
+
+    assert main(["help", "nonexistent"]) == 2
+
+
+def test_main_missing_replay_file_returns_clean_error(capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.session import main
+
+    rc = main(["replay", "/tmp/definitely_missing_corpus_12345.jsonl"])
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "[ERR]" in err
+    assert "Traceback" not in err

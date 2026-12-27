@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
@@ -32,6 +34,15 @@ from ed_harness.core.calculators import (
 from rich.console import Console
 from rich.live import Live
 from rich.table import Table
+
+from scripts.lib.tailers import TailConfig, TailView, run_tail
+from scripts.lib.ui import (
+    OutputMode,
+    create_console,
+    kv_table,
+    resolve_output_mode,
+    status_badge,
+)
 
 BUILTIN_CALCULATORS: dict[str, type[Any]] = {
     "CoOccurrenceCalculator": CoOccurrenceCalculator,
@@ -96,34 +107,42 @@ class SessionStatus:
 
 
 class SessionPresenter:
-    """Minimal swappable Rich presenter (decoupled for future RFC 0022 migration)."""
+    """Rich presenter backed by scripts/lib/ui/ (ADR 0039, SDD-016)."""
 
-    def __init__(self, console: Console | None = None) -> None:
-        self.console = console or Console()
+    def __init__(
+        self,
+        console: Console | None = None,
+        *,
+        no_color: bool = False,
+        mode: OutputMode = OutputMode.RICH,
+    ) -> None:
+        self.console = console or create_console(no_color=no_color)
+        self.mode = mode
 
     def render(self, status: SessionStatus) -> Table:
-        table = Table(box=None, show_header=False, pad_edge=False, padding=(0, 2, 0, 0))
-        table.add_column("Key", style="bold cyan", no_wrap=True)
-        table.add_column("Value", style="white")
-        table.add_row("Mode", status.mode)
-        table.add_row("ed-harness PID", str(status.pid) if status.pid else "not running")
-        table.add_row("Uptime", f"{status.uptime_s:.1f}s")
+        rows: list[tuple[str, str]] = [
+            ("Mode", status.mode),
+            ("ed-harness PID", str(status.pid) if status.pid else "not running"),
+            ("Uptime", f"{status.uptime_s:.1f}s"),
+        ]
         if status.mode == "live":
-            table.add_row("Telemetry", status.telemetry_url)
+            rows.append(("Telemetry", status.telemetry_url))
         if status.jsonl_path is not None:
-            table.add_row("JSONL Sink", f"{status.jsonl_path} ({status.bytes_written} bytes)")
+            rows.append(("JSONL Sink", f"{status.jsonl_path} ({status.bytes_written} bytes)"))
         if status.sqlite_path is not None:
-            table.add_row("SQLite Sink", str(status.sqlite_path))
+            rows.append(("SQLite Sink", str(status.sqlite_path)))
         if status.otel_enabled:
             urls = status.grafana_url
             if status.remote_grafana_url and status.remote_grafana_url != status.grafana_url:
                 urls = f"{urls} | {status.remote_grafana_url}"
-            table.add_row("Observability", f"enabled -> {urls}")
+            rows.append(("Observability", f"enabled -> {urls}"))
         else:
-            table.add_row("Observability", "disabled")
-        return table
+            rows.append(("Observability", "disabled"))
+        return kv_table(rows)
 
     def print_status(self, status: SessionStatus) -> None:
+        if self.mode == OutputMode.QUIET:
+            return
         self.console.print(self.render(status))
 
 
@@ -164,19 +183,11 @@ def load_session_config(
         or "http://localhost:8080"
     )
     api_key = (
-        cli_api_key
-        or os.environ.get("ED_TELEMETRY_API_KEY")
-        or merged["telemetry"].get("api_key")
+        cli_api_key or os.environ.get("ED_TELEMETRY_API_KEY") or merged["telemetry"].get("api_key")
     )
-    otel_enabled = (
-        cli_otel
-        if cli_otel is not None
-        else bool(merged["otel"].get("enabled", True))
-    )
+    otel_enabled = cli_otel if cli_otel is not None else bool(merged["otel"].get("enabled", True))
     sqlite_enabled = (
-        cli_sqlite
-        if cli_sqlite is not None
-        else bool(merged["capture"].get("sqlite", True))
+        cli_sqlite if cli_sqlite is not None else bool(merged["capture"].get("sqlite", True))
     )
     out_dir = cli_out_dir or Path(str(merged["capture"].get("out_dir", ".local/captures")))
 
@@ -411,47 +422,213 @@ def _run_managed_subprocess(
     return int(proc.returncode or 0)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+_ROOT_EPILOG = """Examples:
+  .venv/bin/python scripts/session.py live
+  .venv/bin/python scripts/session.py replay .local/sample_events.jsonl
+  .venv/bin/python scripts/session.py tail --view events
+  .venv/bin/python scripts/session.py down
+
+Docs & Support:
+  How-to:    docs/how-to/run_workbench_sessions.md
+  Reference: docs/reference/session_cli_and_config.md
+  Issues:    https://github.com/mnaatjes/ed-integration-smoke/issues"""
+
+
+def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+    global_parent = argparse.ArgumentParser(add_help=False)
+    global_parent.add_argument(
+        "--config", type=Path, default=None, help="Explicit session YAML config"
+    )
+    global_parent.add_argument(
+        "--json", action="store_true", help="Emit machine-readable JSON output"
+    )
+    global_parent.add_argument(
+        "--plain", action="store_true", help="Emit unstyled line-oriented text"
+    )
+    global_parent.add_argument(
+        "-q", "--quiet", action="store_true", help="Suppress non-essential output"
+    )
+    global_parent.add_argument(
+        "-v", "--verbose", action="store_true", help="Show developer diagnostics"
+    )
+    global_parent.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
+
     parser = argparse.ArgumentParser(
         prog="session.py",
-        description="Workbench control-plane launcher for live, replay, and export regimes.",
+        parents=[global_parent],
+        description=(
+            "Workbench control-plane launcher and observer for live, replay, and export regimes."
+        ),
+        epilog=_ROOT_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--config", type=Path, default=None, help="Explicit session YAML config")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=False)
 
-    p_live = sub.add_parser("live", help="Start live ed-harness capture + observability")
+    p_live = sub.add_parser(
+        "live",
+        parents=[global_parent],
+        help="Start live ed-harness capture + observability",
+        epilog="Examples:\n  session.py live\n  session.py live --no-otel --no-sqlite",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_live.add_argument("--url", default=None, help="Override ed-telemetry URL")
     p_live.add_argument("--api-key", default=None, help="Override ed-telemetry API key")
     p_live.add_argument("--no-otel", action="store_true", help="Disable Docker OTel/Grafana")
     p_live.add_argument("--no-sqlite", action="store_true", help="Disable SQLite sink")
     p_live.add_argument("--out", type=Path, default=None, help="Explicit JSONL output path")
 
-    p_replay = sub.add_parser("replay", help="Replay a saved .jsonl/.jsonl.gz file")
+    p_replay = sub.add_parser(
+        "replay",
+        parents=[global_parent],
+        help="Replay a saved .jsonl/.jsonl.gz file",
+        epilog=(
+            "Examples:\n  session.py replay .local/sample_events.jsonl\n"
+            "  session.py replay corpus.jsonl --otel --max-events 100"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_replay.add_argument("file", type=Path, help="Path to .jsonl or .jsonl.gz corpus")
     p_replay.add_argument("--otel", action="store_true", help="Enable OTLP emission during replay")
     p_replay.add_argument("--max-events", type=int, default=None, help="Optional event cap")
 
-    p_export = sub.add_parser("export", help="Run Stage 2 bundle export from bundles.yaml")
+    p_export = sub.add_parser(
+        "export",
+        parents=[global_parent],
+        help="Run Stage 2 bundle export from bundles.yaml",
+        epilog="Examples:\n  session.py export\n  session.py export --profile default --json",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_export.add_argument("--profile", default="default", help="Profile name in bundles.yaml")
     p_export.add_argument("--bundles-config", type=Path, default=Path("bundles.yaml"))
     p_export.add_argument("--source-dir", type=Path, default=None)
     p_export.add_argument("--out", type=Path, default=None)
     p_export.add_argument(
-        "--calculators",
-        default=None,
-        help="Override calculators (all|builtin|extended|csv)",
+        "--calculators", default=None, help="Override calculators (all|builtin|extended|csv)"
     )
     p_export.add_argument("--compress", action="store_true", help="Write .jsonl.gz facsimiles")
 
-    sub.add_parser("down", help="Stop observability Docker Compose stack")
+    p_down = sub.add_parser(
+        "down",
+        parents=[global_parent],
+        help="Stop observability Docker Compose stack",
+        epilog="Example:\n  session.py down",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
-    args = parser.parse_args(argv)
-    presenter = SessionPresenter()
+    p_tail = sub.add_parser(
+        "tail",
+        parents=[global_parent],
+        help="Tail live events, state, models, JSONL sink, or OTel logs",
+        epilog=(
+            "Examples:\n  session.py tail --view events\n"
+            "  session.py tail --view sink --limit 20 --plain"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_tail.add_argument(
+        "--view",
+        choices=[v.value for v in TailView],
+        default=TailView.EVENTS.value,
+        help="Observer view to stream (default: events)",
+    )
+    p_tail.add_argument("--url", default=None, help="Override ed-telemetry URL")
+    p_tail.add_argument("--topic", default=None, help="Optional SSE topic filter")
+    p_tail.add_argument("--event", default=None, help="Filter by event/model name")
+    p_tail.add_argument(
+        "--file", type=Path, default=None, help="Explicit JSONL file for --view sink"
+    )
+    p_tail.add_argument(
+        "--include-historical", action="store_true", help="Replay buffered SSE history"
+    )
+    p_tail.add_argument("--limit", type=int, default=None, help="Stop after N frames")
+
+    p_help = sub.add_parser(
+        "help", parents=[global_parent], help="Show help for session.py or a subcommand"
+    )
+    p_help.add_argument("topic", nargs="?", default=None, help="Subcommand name")
+
+    subparsers: dict[str, argparse.ArgumentParser] = {
+        "live": p_live,
+        "replay": p_replay,
+        "export": p_export,
+        "down": p_down,
+        "tail": p_tail,
+        "help": p_help,
+    }
+    return parser, subparsers
+
+
+def _write_error_log(exc: Exception) -> Path:
+    log_dir = Path(".local/logs")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    log_path = log_dir / f"session_error_{stamp}.log"
+    content = f"argv: {sys.argv!r}\nerror: {type(exc).__name__}: {exc}\n\n{traceback.format_exc()}"
+    log_path.write_text(content, encoding="utf-8")
+    return log_path
+
+
+def _dispatch(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    subparsers: dict[str, argparse.ArgumentParser],
+    presenter: SessionPresenter,
+    mode: OutputMode,
+) -> int:
+    if args.command is None:
+        presenter.console.print(
+            "Workbench control-plane launcher and observer.\n\n"
+            "Examples:\n"
+            "  .venv/bin/python scripts/session.py live\n"
+            "  .venv/bin/python scripts/session.py replay .local/sample_events.jsonl\n"
+            "  .venv/bin/python scripts/session.py tail --view events\n\n"
+            "Run 'session.py --help' for all options."
+        )
+        return 0
+
+    if args.command == "help":
+        if args.topic is None:
+            parser.print_help()
+            return 0
+        target = subparsers.get(args.topic)
+        if target is None:
+            err_console = create_console(no_color=args.no_color, stderr=True)
+            err_console.print(status_badge("err", f"Unknown command: {args.topic}"))
+            return 2
+        target.print_help()
+        return 0
 
     if args.command == "down":
         cfg = load_session_config(config_path=args.config)
+        if mode == OutputMode.RICH:
+            presenter.console.print("Stopping observability stack...")
         stop_otel_stack(cfg.compose_file)
+        if mode == OutputMode.JSON:
+            presenter.console.print(
+                json.dumps({"status": "stopped", "stack": "ed-harness-otel-lgtm"})
+            )
+        elif mode != OutputMode.QUIET:
+            presenter.console.print(
+                status_badge("ok", "Stopped observability stack (ed-harness-otel-lgtm).")
+            )
         return 0
+
+    if args.command == "tail":
+        cfg = load_session_config(config_path=args.config, cli_url=args.url)
+        tail_cfg = TailConfig(
+            view=TailView(args.view),
+            base_url=cfg.telemetry_url,
+            api_key=cfg.api_key,
+            topic=args.topic,
+            event_filter=args.event,
+            file_path=args.file,
+            out_dir=cfg.out_dir,
+            include_historical=bool(args.include_historical),
+            limit=args.limit,
+            mode=mode,
+            verbose=bool(args.verbose),
+        )
+        return run_tail(tail_cfg, presenter.console)
 
     if args.command == "live":
         cfg = load_session_config(
@@ -469,7 +646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         jsonl_path = args.out or (cfg.out_dir / f"session_{stamp}.jsonl")
         sqlite_path = (cfg.out_dir / f"session_{stamp}.db") if cfg.sqlite_enabled else None
         cmd = build_capture_cmd(cfg, jsonl_path=jsonl_path, sqlite_path=sqlite_path)
-        return _run_managed_subprocess(
+        rc = _run_managed_subprocess(
             cmd,
             mode="live",
             cfg=cfg,
@@ -477,10 +654,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             sqlite_path=sqlite_path,
             presenter=presenter,
         )
+        if rc == 0 and mode not in (OutputMode.QUIET, OutputMode.JSON):
+            presenter.console.print(
+                status_badge(
+                    "ok",
+                    f"Captured live session to {jsonl_path}. "
+                    "Next: session.py export or session.py down",
+                )
+            )
+        return rc
 
     if args.command == "replay":
         if not args.file.exists():
-            raise FileNotFoundError(f"Replay file not found: {args.file}")
+            raise FileNotFoundError(
+                f"Replay file not found: {args.file}. Pass a valid .jsonl or .jsonl.gz file."
+            )
         cfg = load_session_config(config_path=args.config, cli_otel=bool(args.otel))
         if cfg.otel_enabled:
             ensure_otel_stack(cfg.compose_file)
@@ -489,7 +677,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             otlp_endpoint=cfg.otel_endpoint if cfg.otel_enabled else None,
             max_events=args.max_events,
         )
-        return _run_managed_subprocess(
+        rc = _run_managed_subprocess(
             cmd,
             mode="replay",
             cfg=cfg,
@@ -497,6 +685,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             sqlite_path=None,
             presenter=presenter,
         )
+        if rc == 0 and mode not in (OutputMode.QUIET, OutputMode.JSON):
+            presenter.console.print(status_badge("ok", f"Replayed corpus {args.file}."))
+        return rc
 
     if args.command == "export":
         profile = load_bundle_profile(args.bundles_config, args.profile)
@@ -507,10 +698,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             compress=bool(args.compress or profile.compress),
             calculators=calcs,
         )
-        presenter.console.print(f"Exported bundle to {out_dir}")
+        if mode == OutputMode.JSON:
+            presenter.console.print(json.dumps({"status": "exported", "out_dir": str(out_dir)}))
+        elif mode != OutputMode.QUIET:
+            presenter.console.print(status_badge("ok", f"Exported bundle to {out_dir}."))
         return 0
 
     return 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser, subparsers = _build_parser()
+    args = parser.parse_args(argv)
+    mode = resolve_output_mode(
+        json_flag=bool(args.json),
+        plain_flag=bool(args.plain),
+        quiet_flag=bool(args.quiet),
+    )
+    console = create_console(no_color=bool(args.no_color))
+    presenter = SessionPresenter(console=console, no_color=bool(args.no_color), mode=mode)
+    err_console = create_console(no_color=bool(args.no_color), stderr=True)
+
+    try:
+        return _dispatch(args, parser, subparsers, presenter, mode)
+    except (FileNotFoundError, RuntimeError, yaml.YAMLError, OSError, ValueError) as exc:
+        err_console.print(status_badge("err", str(exc)))
+        if args.verbose:
+            err_console.print_exception()
+        return 1
+    except Exception as exc:
+        log_path = _write_error_log(exc)
+        err_console.print(status_badge("err", f"Unexpected failure ({type(exc).__name__}: {exc})."))
+        err_console.print(f"Debug traceback saved to: {log_path}")
+        err_console.print(
+            "Report issues at: https://github.com/mnaatjes/ed-integration-smoke/issues"
+        )
+        if args.verbose:
+            err_console.print_exception()
+        return 1
 
 
 if __name__ == "__main__":
