@@ -37,7 +37,13 @@ last_updated_at: "2026-12-27"
 
 ## 3. Collect Live Data with `ed-harness`
 
-1. Launch `ed-harness capture` pointing at your `ed-telemetry` server, a local `.local/` JSONL sink, and the local OTLP gRPC collector:
+1. **Recommended (`scripts/session.py`):** Start preflight, `otel-lgtm`, and `ed-harness capture` (JSONL + SQLite + OTLP) in one command:
+
+   ```bash
+   .venv/bin/python scripts/session.py live
+   ```
+
+   Or launch `ed-harness capture` manually:
 
    ```bash
    .venv/bin/ed-harness capture \

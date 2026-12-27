@@ -1,0 +1,462 @@
+"""Control-plane session launcher for ed-integration-smoke (ADR 0038, SDD-015)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml  # type: ignore[import-untyped]
+from ed_harness import BundleCalculatorPort, export_corpus_bundle
+from ed_harness.core.calculators import (
+    CoOccurrenceCalculator,
+    FrequencyCalculator,
+    HydrationCoverageCalculator,
+    PayloadSizeAndDedupCalculator,
+    PropertyInventoryCalculator,
+    RuleOutcomeSummaryCalculator,
+    SessionProgressionCalculator,
+    StatusFlagCoOccurrenceCalculator,
+)
+from rich.console import Console
+from rich.live import Live
+from rich.table import Table
+
+BUILTIN_CALCULATORS: dict[str, type[Any]] = {
+    "CoOccurrenceCalculator": CoOccurrenceCalculator,
+    "FrequencyCalculator": FrequencyCalculator,
+}
+
+EXTENDED_CALCULATORS: dict[str, type[Any]] = {
+    "HydrationCoverageCalculator": HydrationCoverageCalculator,
+    "PayloadSizeAndDedupCalculator": PayloadSizeAndDedupCalculator,
+    "PropertyInventoryCalculator": PropertyInventoryCalculator,
+    "RuleOutcomeSummaryCalculator": RuleOutcomeSummaryCalculator,
+    "SessionProgressionCalculator": SessionProgressionCalculator,
+    "StatusFlagCoOccurrenceCalculator": StatusFlagCoOccurrenceCalculator,
+}
+
+ALL_CALCULATORS: dict[str, type[Any]] = {**BUILTIN_CALCULATORS, **EXTENDED_CALCULATORS}
+VALID_CATEGORIES = frozenset(
+    {"raw_telemetry", "hydrated_model", "rule_outcome", "observability_metric"}
+)
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    """Resolved session configuration following CLI > Env > YAML > Defaults."""
+
+    telemetry_url: str = "http://localhost:8080"
+    api_key: str | None = None
+    otel_enabled: bool = True
+    otel_endpoint: str = "http://localhost:4317"
+    compose_file: Path = Path("observability/docker-compose.yml")
+    grafana_port: int = 3000
+    out_dir: Path = Path(".local/captures")
+    jsonl_enabled: bool = True
+    sqlite_enabled: bool = True
+
+
+@dataclass(frozen=True)
+class BundleProfile:
+    """Resolved Stage 2 export profile from bundles.yaml."""
+
+    name: str
+    source_dir: Path = Path(".local/captures")
+    calculators: str | list[str] = "all"
+    categories: list[str] = field(default_factory=list)
+    compress: bool = False
+
+
+@dataclass(frozen=True)
+class SessionStatus:
+    """Pure status snapshot rendered by SessionPresenter."""
+
+    mode: str
+    pid: int | None
+    uptime_s: float
+    telemetry_url: str
+    jsonl_path: Path | None
+    sqlite_path: Path | None
+    otel_enabled: bool
+    grafana_url: str
+    bytes_written: int = 0
+
+
+class SessionPresenter:
+    """Minimal swappable Rich presenter (decoupled for future RFC 0022 migration)."""
+
+    def __init__(self, console: Console | None = None) -> None:
+        self.console = console or Console()
+
+    def render(self, status: SessionStatus) -> Table:
+        table = Table(box=None, show_header=False, pad_edge=False, padding=(0, 2, 0, 0))
+        table.add_column("Key", style="bold cyan", no_wrap=True)
+        table.add_column("Value", style="white")
+        table.add_row("Mode", status.mode)
+        table.add_row("ed-harness PID", str(status.pid) if status.pid else "not running")
+        table.add_row("Uptime", f"{status.uptime_s:.1f}s")
+        if status.mode == "live":
+            table.add_row("Telemetry", status.telemetry_url)
+        if status.jsonl_path is not None:
+            table.add_row("JSONL Sink", f"{status.jsonl_path} ({status.bytes_written} bytes)")
+        if status.sqlite_path is not None:
+            table.add_row("SQLite Sink", str(status.sqlite_path))
+        otel_label = f"enabled -> {status.grafana_url}" if status.otel_enabled else "disabled"
+        table.add_row("Observability", otel_label)
+        return table
+
+    def print_status(self, status: SessionStatus) -> None:
+        self.console.print(self.render(status))
+
+
+def _load_yaml_dict(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def load_session_config(
+    *,
+    config_path: Path | None = None,
+    local_path: Path = Path("session.local.yaml"),
+    default_path: Path = Path("session.yaml"),
+    cli_url: str | None = None,
+    cli_api_key: str | None = None,
+    cli_otel: bool | None = None,
+    cli_sqlite: bool | None = None,
+    cli_out_dir: Path | None = None,
+) -> SessionConfig:
+    """Resolve SessionConfig using CLI > Env > YAML > Defaults."""
+    yaml_data = _load_yaml_dict(default_path)
+    local_data = _load_yaml_dict(local_path)
+    explicit_data = _load_yaml_dict(config_path) if config_path is not None else {}
+
+    merged: dict[str, dict[str, Any]] = {"telemetry": {}, "otel": {}, "capture": {}}
+    for layer in (yaml_data, local_data, explicit_data):
+        for section in ("telemetry", "otel", "capture"):
+            sec_val = layer.get(section)
+            if isinstance(sec_val, dict):
+                merged[section].update(sec_val)
+
+    url = (
+        cli_url
+        or os.environ.get("ED_TELEMETRY_URL")
+        or merged["telemetry"].get("url")
+        or "http://localhost:8080"
+    )
+    api_key = (
+        cli_api_key
+        or os.environ.get("ED_TELEMETRY_API_KEY")
+        or merged["telemetry"].get("api_key")
+    )
+    otel_enabled = (
+        cli_otel
+        if cli_otel is not None
+        else bool(merged["otel"].get("enabled", True))
+    )
+    sqlite_enabled = (
+        cli_sqlite
+        if cli_sqlite is not None
+        else bool(merged["capture"].get("sqlite", True))
+    )
+    out_dir = cli_out_dir or Path(str(merged["capture"].get("out_dir", ".local/captures")))
+
+    return SessionConfig(
+        telemetry_url=str(url),
+        api_key=str(api_key) if api_key else None,
+        otel_enabled=otel_enabled,
+        otel_endpoint=str(merged["otel"].get("endpoint", "http://localhost:4317")),
+        compose_file=Path(
+            str(merged["otel"].get("compose_file", "observability/docker-compose.yml"))
+        ),
+        grafana_port=int(merged["otel"].get("grafana_port", 3000)),
+        out_dir=out_dir,
+        jsonl_enabled=bool(merged["capture"].get("jsonl", True)),
+        sqlite_enabled=sqlite_enabled,
+    )
+
+
+def load_bundle_profile(bundles_path: Path, profile_name: str) -> BundleProfile:
+    """Load a named export profile from bundles.yaml."""
+    data = _load_yaml_dict(bundles_path)
+    profiles = data.get("profiles") or {}
+    if not isinstance(profiles, dict) or profile_name not in profiles:
+        raise ValueError(f"Unknown bundle profile '{profile_name}' in {bundles_path}")
+    raw = profiles[profile_name]
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid profile '{profile_name}' in {bundles_path}")
+    return BundleProfile(
+        name=profile_name,
+        source_dir=Path(str(raw.get("source_dir", ".local/captures"))),
+        calculators=raw.get("calculators", "all"),
+        categories=[str(c) for c in (raw.get("categories") or [])],
+        compress=bool(raw.get("compress", False)),
+    )
+
+
+def resolve_calculators(spec: str | Sequence[str]) -> list[BundleCalculatorPort]:
+    """Resolve 'all', 'builtin', 'extended', or calculator names into instances."""
+    if isinstance(spec, str):
+        token = spec.strip()
+        if token == "all":
+            return [cls() for cls in ALL_CALCULATORS.values()]
+        if token == "builtin":
+            return [cls() for cls in BUILTIN_CALCULATORS.values()]
+        if token == "extended":
+            return [cls() for cls in EXTENDED_CALCULATORS.values()]
+        names = [part.strip() for part in token.split(",") if part.strip()]
+    else:
+        names = [str(part).strip() for part in spec if str(part).strip()]
+
+    instances: list[BundleCalculatorPort] = []
+    for name in names:
+        if name not in ALL_CALCULATORS:
+            raise ValueError(f"Unknown calculator '{name}'. Valid: {sorted(ALL_CALCULATORS)}")
+        instances.append(ALL_CALCULATORS[name]())
+    return instances
+
+
+def check_telemetry_health(url: str, api_key: str | None = None, timeout: float = 2.0) -> None:
+    """Verify ed-telemetry /api/v1/health responds HTTP 200."""
+    health_url = f"{url.rstrip('/')}/api/v1/health"
+    headers = {"User-Agent": "ed-integration-smoke-session/0.1"}
+    if api_key:
+        headers["X-API-Key"] = api_key
+    req = urllib.request.Request(health_url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status < 200 or resp.status >= 300:
+                raise RuntimeError(f"ed-telemetry health returned HTTP {resp.status}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"ed-telemetry unreachable at {health_url}: {exc}") from exc
+
+
+def ensure_otel_stack(compose_file: Path) -> None:
+    """Start or resume the observability Docker Compose stack."""
+    subprocess.run(
+        ["docker", "compose", "-f", str(compose_file), "up", "-d"],
+        check=True,
+    )
+
+
+def stop_otel_stack(compose_file: Path) -> None:
+    """Stop the observability Docker Compose stack."""
+    subprocess.run(
+        ["docker", "compose", "-f", str(compose_file), "down"],
+        check=True,
+    )
+
+
+def build_capture_cmd(
+    cfg: SessionConfig,
+    *,
+    jsonl_path: Path | None,
+    sqlite_path: Path | None,
+) -> list[str]:
+    """Build the ed-harness capture CLI command."""
+    cmd = [sys.executable, "-m", "ed_harness.bootstrap.cli", "capture", "--url", cfg.telemetry_url]
+    if cfg.api_key:
+        cmd.extend(["--api-key", cfg.api_key])
+    if jsonl_path is not None:
+        cmd.extend(["--out", str(jsonl_path)])
+    if sqlite_path is not None:
+        cmd.extend(["--sqlite", str(sqlite_path)])
+    if cfg.otel_enabled:
+        cmd.extend(["--otlp", cfg.otel_endpoint])
+    return cmd
+
+
+def build_replay_cmd(
+    file_path: Path,
+    *,
+    otlp_endpoint: str | None = None,
+    max_events: int | None = None,
+) -> list[str]:
+    """Build the ed-harness replay CLI command."""
+    cmd = [sys.executable, "-m", "ed_harness.bootstrap.cli", "replay", "--file", str(file_path)]
+    if otlp_endpoint:
+        cmd.extend(["--otlp", otlp_endpoint])
+    if max_events is not None:
+        cmd.extend(["--max-events", str(max_events)])
+    return cmd
+
+
+def _run_managed_subprocess(
+    cmd: list[str],
+    *,
+    mode: str,
+    cfg: SessionConfig,
+    jsonl_path: Path | None,
+    sqlite_path: Path | None,
+    presenter: SessionPresenter,
+) -> int:
+    proc = subprocess.Popen(cmd)
+    started = time.monotonic()
+    grafana_url = f"http://localhost:{cfg.grafana_port}"
+
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        if proc.poll() is None:
+            proc.terminate()
+
+    prev_int = signal.signal(signal.SIGINT, _handle_signal)
+    prev_term = signal.signal(signal.SIGTERM, _handle_signal)
+    try:
+        with Live(
+            presenter.render(
+                SessionStatus(
+                    mode=mode,
+                    pid=proc.pid,
+                    uptime_s=0.0,
+                    telemetry_url=cfg.telemetry_url,
+                    jsonl_path=jsonl_path,
+                    sqlite_path=sqlite_path,
+                    otel_enabled=cfg.otel_enabled,
+                    grafana_url=grafana_url,
+                )
+            ),
+            console=presenter.console,
+            refresh_per_second=2,
+        ) as live:
+            while proc.poll() is None:
+                size = jsonl_path.stat().st_size if jsonl_path and jsonl_path.exists() else 0
+                live.update(
+                    presenter.render(
+                        SessionStatus(
+                            mode=mode,
+                            pid=proc.pid,
+                            uptime_s=time.monotonic() - started,
+                            telemetry_url=cfg.telemetry_url,
+                            jsonl_path=jsonl_path,
+                            sqlite_path=sqlite_path,
+                            otel_enabled=cfg.otel_enabled,
+                            grafana_url=grafana_url,
+                            bytes_written=size,
+                        )
+                    )
+                )
+                time.sleep(0.5)
+    finally:
+        signal.signal(signal.SIGINT, prev_int)
+        signal.signal(signal.SIGTERM, prev_term)
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
+    return int(proc.returncode or 0)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="session.py",
+        description="Workbench control-plane launcher for live, replay, and export regimes.",
+    )
+    parser.add_argument("--config", type=Path, default=None, help="Explicit session YAML config")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_live = sub.add_parser("live", help="Start live ed-harness capture + observability")
+    p_live.add_argument("--url", default=None, help="Override ed-telemetry URL")
+    p_live.add_argument("--api-key", default=None, help="Override ed-telemetry API key")
+    p_live.add_argument("--no-otel", action="store_true", help="Disable Docker OTel/Grafana")
+    p_live.add_argument("--no-sqlite", action="store_true", help="Disable SQLite sink")
+    p_live.add_argument("--out", type=Path, default=None, help="Explicit JSONL output path")
+
+    p_replay = sub.add_parser("replay", help="Replay a saved .jsonl/.jsonl.gz file")
+    p_replay.add_argument("file", type=Path, help="Path to .jsonl or .jsonl.gz corpus")
+    p_replay.add_argument("--otel", action="store_true", help="Enable OTLP emission during replay")
+    p_replay.add_argument("--max-events", type=int, default=None, help="Optional event cap")
+
+    p_export = sub.add_parser("export", help="Run Stage 2 bundle export from bundles.yaml")
+    p_export.add_argument("--profile", default="default", help="Profile name in bundles.yaml")
+    p_export.add_argument("--bundles-config", type=Path, default=Path("bundles.yaml"))
+    p_export.add_argument("--source-dir", type=Path, default=None)
+    p_export.add_argument("--out", type=Path, default=None)
+    p_export.add_argument(
+        "--calculators",
+        default=None,
+        help="Override calculators (all|builtin|extended|csv)",
+    )
+    p_export.add_argument("--compress", action="store_true", help="Write .jsonl.gz facsimiles")
+
+    sub.add_parser("down", help="Stop observability Docker Compose stack")
+
+    args = parser.parse_args(argv)
+    presenter = SessionPresenter()
+
+    if args.command == "down":
+        cfg = load_session_config(config_path=args.config)
+        stop_otel_stack(cfg.compose_file)
+        return 0
+
+    if args.command == "live":
+        cfg = load_session_config(
+            config_path=args.config,
+            cli_url=args.url,
+            cli_api_key=args.api_key,
+            cli_otel=False if args.no_otel else None,
+            cli_sqlite=False if args.no_sqlite else None,
+        )
+        check_telemetry_health(cfg.telemetry_url, cfg.api_key)
+        if cfg.otel_enabled:
+            ensure_otel_stack(cfg.compose_file)
+        cfg.out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        jsonl_path = args.out or (cfg.out_dir / f"session_{stamp}.jsonl")
+        sqlite_path = (cfg.out_dir / f"session_{stamp}.db") if cfg.sqlite_enabled else None
+        cmd = build_capture_cmd(cfg, jsonl_path=jsonl_path, sqlite_path=sqlite_path)
+        return _run_managed_subprocess(
+            cmd,
+            mode="live",
+            cfg=cfg,
+            jsonl_path=jsonl_path,
+            sqlite_path=sqlite_path,
+            presenter=presenter,
+        )
+
+    if args.command == "replay":
+        if not args.file.exists():
+            raise FileNotFoundError(f"Replay file not found: {args.file}")
+        cfg = load_session_config(config_path=args.config, cli_otel=bool(args.otel))
+        if cfg.otel_enabled:
+            ensure_otel_stack(cfg.compose_file)
+        cmd = build_replay_cmd(
+            args.file,
+            otlp_endpoint=cfg.otel_endpoint if cfg.otel_enabled else None,
+            max_events=args.max_events,
+        )
+        return _run_managed_subprocess(
+            cmd,
+            mode="replay",
+            cfg=cfg,
+            jsonl_path=args.file,
+            sqlite_path=None,
+            presenter=presenter,
+        )
+
+    if args.command == "export":
+        profile = load_bundle_profile(args.bundles_config, args.profile)
+        calcs = resolve_calculators(args.calculators or profile.calculators)
+        out_dir = export_corpus_bundle(
+            args.source_dir or profile.source_dir,
+            args.out,
+            compress=bool(args.compress or profile.compress),
+            calculators=calcs,
+        )
+        presenter.console.print(f"Exported bundle to {out_dir}")
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

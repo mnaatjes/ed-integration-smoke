@@ -1,0 +1,67 @@
+---
+title: "Reference: Session CLI and Configuration"
+tags: ["reference", "diataxis", "ed-integration-smoke", "session", "yaml", "cli"]
+created_at: "2026-12-27"
+last_updated_at: "2026-12-27"
+---
+
+# Reference: Session CLI and Configuration
+
+## 1. CLI Subcommands (`scripts/session.py`)
+
+| Command | Purpose | Key Flags |
+| :--- | :--- | :--- |
+| `live` | Preflight `ed-telemetry`, start `otel-lgtm`, run `ed-harness capture` | `--url`, `--api-key`, `--no-otel`, `--no-sqlite`, `--out` |
+| `replay <file>` | Stream a `.jsonl`/`.jsonl.gz` corpus via `ed-harness replay` | `--otel`, `--max-events` |
+| `export` | Run `ed_harness.export_corpus_bundle()` using `bundles.yaml` | `--profile`, `--bundles-config`, `--source-dir`, `--out`, `--calculators`, `--compress` |
+| `down` | Stop `observability/docker-compose.yml` | `--config` |
+
+Global flag: `--config <path>` loads an explicit YAML session file.
+
+---
+
+## 2. Configuration Precedence
+
+Settings resolve in this order (highest wins):
+
+1. **CLI flags** (`--url`, `--api-key`, `--no-otel`, `--no-sqlite`, `--out`)
+2. **Environment variables** (`ED_TELEMETRY_URL`, `ED_TELEMETRY_API_KEY`)
+3. **YAML files** (`--config <path>` -> `session.local.yaml` -> `session.yaml`)
+4. **Built-in defaults** (`http://localhost:8080`, `.local/captures/`, `http://localhost:4317`, `jsonl: true`, `sqlite: true`)
+
+---
+
+## 3. `session.yaml` Schema
+
+```yaml
+telemetry:
+  url: "http://michael-desktop:8080"
+  api_key: null
+otel:
+  enabled: true
+  endpoint: "http://localhost:4317"
+  compose_file: "observability/docker-compose.yml"
+  grafana_port: 3000
+capture:
+  out_dir: ".local/captures"
+  jsonl: true
+  sqlite: true
+```
+
+---
+
+## 4. `bundles.yaml` Schema & Available Calculators
+
+```yaml
+profiles:
+  default:
+    source_dir: ".local/captures"
+    calculators: "all"
+    categories: []
+    compress: false
+```
+
+* **`calculators` values:** `"all"`, `"builtin"`, `"extended"`, or a list/CSV of:
+  * **Built-in:** `CoOccurrenceCalculator`, `FrequencyCalculator`
+  * **Extended:** `HydrationCoverageCalculator`, `PayloadSizeAndDedupCalculator`, `PropertyInventoryCalculator`, `RuleOutcomeSummaryCalculator`, `SessionProgressionCalculator`, `StatusFlagCoOccurrenceCalculator`
+* **`categories` values (`ed_harness.DataCategory`):** `raw_telemetry`, `hydrated_model`, `rule_outcome`, `observability_metric`.

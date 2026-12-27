@@ -1,0 +1,119 @@
+"""Unit tests for scripts/session.py (ADR 0038, SDD-015)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from rich.console import Console
+
+from scripts.session import (
+    SessionConfig,
+    SessionPresenter,
+    SessionStatus,
+    build_capture_cmd,
+    build_replay_cmd,
+    load_bundle_profile,
+    load_session_config,
+    resolve_calculators,
+)
+
+
+def test_session_config_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    default_yaml = tmp_path / "session.yaml"
+    local_yaml = tmp_path / "session.local.yaml"
+    default_yaml.write_text(
+        "telemetry:\n  url: 'http://default:8080'\notel:\n  enabled: true\n",
+        encoding="utf-8",
+    )
+    local_yaml.write_text(
+        "telemetry:\n  url: 'http://local:8080'\n  api_key: 'local-key'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ED_TELEMETRY_URL", raising=False)
+    monkeypatch.delenv("ED_TELEMETRY_API_KEY", raising=False)
+
+    cfg = load_session_config(default_path=default_yaml, local_path=local_yaml)
+    assert cfg.telemetry_url == "http://local:8080"
+    assert cfg.api_key == "local-key"
+    assert cfg.otel_enabled is True
+    assert cfg.sqlite_enabled is True
+
+    monkeypatch.setenv("ED_TELEMETRY_URL", "http://env:8080")
+    cfg_env = load_session_config(default_path=default_yaml, local_path=local_yaml)
+    assert cfg_env.telemetry_url == "http://env:8080"
+
+    cfg_cli = load_session_config(
+        default_path=default_yaml,
+        local_path=local_yaml,
+        cli_url="http://cli:8080",
+        cli_otel=False,
+        cli_sqlite=False,
+    )
+    assert cfg_cli.telemetry_url == "http://cli:8080"
+    assert cfg_cli.otel_enabled is False
+    assert cfg_cli.sqlite_enabled is False
+
+
+def test_build_capture_cmd_enables_jsonl_sqlite_otlp_by_default() -> None:
+    cfg = SessionConfig(telemetry_url="http://michael-desktop:8080")
+    cmd = build_capture_cmd(
+        cfg,
+        jsonl_path=Path(".local/captures/s.jsonl"),
+        sqlite_path=Path(".local/captures/s.db"),
+    )
+    assert "capture" in cmd
+    assert "--url" in cmd and "http://michael-desktop:8080" in cmd
+    assert "--out" in cmd and ".local/captures/s.jsonl" in cmd
+    assert "--sqlite" in cmd and ".local/captures/s.db" in cmd
+    assert "--otlp" in cmd and "http://localhost:4317" in cmd
+
+
+def test_build_replay_cmd_flags() -> None:
+    cmd = build_replay_cmd(
+        Path("events.jsonl"), otlp_endpoint="http://localhost:4317", max_events=10
+    )
+    assert "replay" in cmd
+    assert "--file" in cmd and "events.jsonl" in cmd
+    assert "--otlp" in cmd and "http://localhost:4317" in cmd
+    assert "--max-events" in cmd and "10" in cmd
+
+
+def test_bundle_profile_and_calculator_resolution(tmp_path: Path) -> None:
+    bundles = tmp_path / "bundles.yaml"
+    bundles.write_text(
+        "profiles:\n  exobio:\n    calculators:\n      - CoOccurrenceCalculator\n"
+        "      - FrequencyCalculator\n    categories:\n      - raw_telemetry\n",
+        encoding="utf-8",
+    )
+    prof = load_bundle_profile(bundles, "exobio")
+    assert prof.name == "exobio"
+    calcs = resolve_calculators(prof.calculators)
+    assert len(calcs) == 2
+    assert len(resolve_calculators("all")) == 8
+    assert len(resolve_calculators("builtin")) == 2
+    assert len(resolve_calculators("extended")) == 6
+
+    with pytest.raises(ValueError, match="Unknown calculator"):
+        resolve_calculators("NotARealCalculator")
+
+
+def test_session_presenter_renders_status() -> None:
+    console = Console(record=True, width=100)
+    presenter = SessionPresenter(console=console)
+    status = SessionStatus(
+        mode="live",
+        pid=12345,
+        uptime_s=4.2,
+        telemetry_url="http://michael-desktop:8080",
+        jsonl_path=Path(".local/captures/s.jsonl"),
+        sqlite_path=Path(".local/captures/s.db"),
+        otel_enabled=True,
+        grafana_url="http://localhost:3000",
+        bytes_written=512,
+    )
+    presenter.print_status(status)
+    out = console.export_text()
+    assert "12345" in out
+    assert "512 bytes" in out
+    assert "http://localhost:3000" in out

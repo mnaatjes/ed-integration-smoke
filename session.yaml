@@ -1,0 +1,14 @@
+telemetry:
+  url: "http://michael-desktop:8080"
+  api_key: null
+
+otel:
+  enabled: true
+  endpoint: "http://localhost:4317"
+  compose_file: "observability/docker-compose.yml"
+  grafana_port: 3000
+
+capture:
+  out_dir: ".local/captures"
+  jsonl: true
+  sqlite: true
