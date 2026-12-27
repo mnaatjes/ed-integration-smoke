@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -90,6 +91,7 @@ class SessionStatus:
     sqlite_path: Path | None
     otel_enabled: bool
     grafana_url: str
+    remote_grafana_url: str | None = None
     bytes_written: int = 0
 
 
@@ -112,8 +114,13 @@ class SessionPresenter:
             table.add_row("JSONL Sink", f"{status.jsonl_path} ({status.bytes_written} bytes)")
         if status.sqlite_path is not None:
             table.add_row("SQLite Sink", str(status.sqlite_path))
-        otel_label = f"enabled -> {status.grafana_url}" if status.otel_enabled else "disabled"
-        table.add_row("Observability", otel_label)
+        if status.otel_enabled:
+            urls = status.grafana_url
+            if status.remote_grafana_url and status.remote_grafana_url != status.grafana_url:
+                urls = f"{urls} | {status.remote_grafana_url}"
+            table.add_row("Observability", f"enabled -> {urls}")
+        else:
+            table.add_row("Observability", "disabled")
         return table
 
     def print_status(self, status: SessionStatus) -> None:
@@ -243,8 +250,52 @@ def check_telemetry_health(url: str, api_key: str | None = None, timeout: float 
         raise RuntimeError(f"ed-telemetry unreachable at {health_url}: {exc}") from exc
 
 
-def ensure_otel_stack(compose_file: Path) -> None:
-    """Start or resume the observability Docker Compose stack."""
+def get_lan_ip() -> str | None:
+    """Return the primary non-loopback LAN IPv4 address if available."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 80))
+            ip = str(sock.getsockname()[0])
+            return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+
+
+def check_port_available(port: int, host: str = "0.0.0.0") -> bool:
+    """Return True if a TCP port is unbound and available."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def is_otel_container_running(compose_file: Path) -> bool:
+    """Return True if the otel-lgtm compose service is already running."""
+    res = subprocess.run(
+        ["docker", "compose", "-f", str(compose_file), "ps", "--status", "running", "-q"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def ensure_otel_stack(
+    compose_file: Path,
+    *,
+    grafana_port: int = 3000,
+    otlp_port: int = 4317,
+) -> None:
+    """Verify ports are free (if stopped) and start or resume the observability stack."""
+    if not is_otel_container_running(compose_file):
+        for port in (grafana_port, otlp_port):
+            if not check_port_available(port):
+                raise RuntimeError(
+                    f"Port {port} is already in use; stop the conflicting process before starting "
+                    f"observability ({compose_file})."
+                )
     subprocess.run(
         ["docker", "compose", "-f", str(compose_file), "up", "-d"],
         check=True,
@@ -305,6 +356,8 @@ def _run_managed_subprocess(
     proc = subprocess.Popen(cmd)
     started = time.monotonic()
     grafana_url = f"http://localhost:{cfg.grafana_port}"
+    lan_ip = get_lan_ip()
+    remote_grafana_url = f"http://{lan_ip}:{cfg.grafana_port}" if lan_ip else None
 
     def _handle_signal(_signum: int, _frame: Any) -> None:
         if proc.poll() is None:
@@ -324,6 +377,7 @@ def _run_managed_subprocess(
                     sqlite_path=sqlite_path,
                     otel_enabled=cfg.otel_enabled,
                     grafana_url=grafana_url,
+                    remote_grafana_url=remote_grafana_url,
                 )
             ),
             console=presenter.console,
@@ -342,6 +396,7 @@ def _run_managed_subprocess(
                             sqlite_path=sqlite_path,
                             otel_enabled=cfg.otel_enabled,
                             grafana_url=grafana_url,
+                            remote_grafana_url=remote_grafana_url,
                             bytes_written=size,
                         )
                     )

@@ -29,7 +29,18 @@ last_updated_at: "2026-12-27"
 
 ---
 
-## 2. Run a Prototype in a Separate Terminal
+## 2. View Grafana (Local Display vs. Headless Remote Host)
+
+When `observability/` is active, `scripts/session.py` prints both URLs in the **Observability** row:
+
+* **Local machine with a display:** Open `http://localhost:3000` (default credentials: `admin` / `admin`).
+* **Headless remote host (e.g., `prd-mgr-01`):**
+  * **Direct LAN:** Open `http://<host-lan-ip>:3000` (e.g., `http://192.168.1.106:3000`).
+  * **SSH Tunnel (if TCP `3000` is firewalled):** Run `ssh -N -L 3000:localhost:3000 michael@192.168.1.106` on your workstation and open `http://localhost:3000`.
+
+---
+
+## 3. Run a Prototype in a Separate Terminal
 
 `scripts/session.py` manages capture and observability only. Open a second SSH/`tmux` terminal to run a live or replay prototype:
 

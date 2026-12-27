@@ -110,6 +110,7 @@ def test_session_presenter_renders_status() -> None:
         sqlite_path=Path(".local/captures/s.db"),
         otel_enabled=True,
         grafana_url="http://localhost:3000",
+        remote_grafana_url="http://192.168.1.106:3000",
         bytes_written=512,
     )
     presenter.print_status(status)
@@ -117,3 +118,15 @@ def test_session_presenter_renders_status() -> None:
     assert "12345" in out
     assert "512 bytes" in out
     assert "http://localhost:3000" in out
+    assert "http://192.168.1.106:3000" in out
+
+
+def test_check_port_available_detects_bound_port() -> None:
+    import socket
+
+    from scripts.session import check_port_available
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        bound_port = sock.getsockname()[1]
+        assert check_port_available(bound_port, host="127.0.0.1") is False
