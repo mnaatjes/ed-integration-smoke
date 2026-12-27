@@ -7,9 +7,9 @@ import sys
 
 
 def test_tail_events_help() -> None:
-    """Verify scripts/tail_events.py executes and presents Typer help."""
+    """Verify scripts/analytics/tail_events.py executes and presents Typer help."""
     res = subprocess.run(
-        [sys.executable, "scripts/tail_events.py", "--help"],
+        [sys.executable, "scripts/analytics/tail_events.py", "--help"],
         capture_output=True,
         text=True,
         check=False,
@@ -19,9 +19,9 @@ def test_tail_events_help() -> None:
 
 
 def test_preview_ui_elements_help() -> None:
-    """Verify scripts/preview_ui_elements.py executes and presents Typer help."""
+    """Verify prototypes/ui_workbench/preview_ui_elements.py executes and presents Typer help."""
     res = subprocess.run(
-        [sys.executable, "scripts/preview_ui_elements.py", "--help"],
+        [sys.executable, "prototypes/ui_workbench/preview_ui_elements.py", "--help"],
         capture_output=True,
         text=True,
         check=False,
@@ -31,9 +31,9 @@ def test_preview_ui_elements_help() -> None:
 
 
 def test_preview_ui_elements_rich_mode() -> None:
-    """Verify scripts/preview_ui_elements.py --rich runs without error."""
+    """Verify prototypes/ui_workbench/preview_ui_elements.py --rich runs without error."""
     res = subprocess.run(
-        [sys.executable, "scripts/preview_ui_elements.py", "--rich"],
+        [sys.executable, "prototypes/ui_workbench/preview_ui_elements.py", "--rich"],
         capture_output=True,
         text=True,
         check=False,
@@ -43,9 +43,9 @@ def test_preview_ui_elements_rich_mode() -> None:
 
 
 def test_preview_cassette_futurism_help() -> None:
-    """Verify scripts/preview_cassette_futurism.py executes and presents Typer help."""
+    """Verify prototypes/ui_workbench/preview_cassette_futurism.py executes and presents help."""
     res = subprocess.run(
-        [sys.executable, "scripts/preview_cassette_futurism.py", "--help"],
+        [sys.executable, "prototypes/ui_workbench/preview_cassette_futurism.py", "--help"],
         capture_output=True,
         text=True,
         check=False,
@@ -55,9 +55,9 @@ def test_preview_cassette_futurism_help() -> None:
 
 
 def test_preview_cassette_futurism_static() -> None:
-    """Verify scripts/preview_cassette_futurism.py --static runs without error."""
+    """Verify prototypes/ui_workbench/preview_cassette_futurism.py --static runs without error."""
     res = subprocess.run(
-        [sys.executable, "scripts/preview_cassette_futurism.py", "--static"],
+        [sys.executable, "prototypes/ui_workbench/preview_cassette_futurism.py", "--static"],
         capture_output=True,
         text=True,
         check=False,

@@ -1,0 +1,46 @@
+{
+  "title": "ED Harness Capture Overview",
+  "uid": "ed-harness-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "tags": ["ed-harness", "otel", "telemetry"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Captured Envelopes / sec",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(ed_harness_capture_envelopes_total[1m])",
+          "legendFormat": "{{category}} / {{topic}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Capture Errors",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(ed_harness_capture_errors_total[1m])",
+          "legendFormat": "{{error_type}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Ingress-to-Sink Latency (p95 ms)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(ed_harness_capture_latency_ms_bucket[5m])) by (le))",
+          "legendFormat": "p95 latency (ms)"
+        }
+      ]
+    }
+  ]
+}

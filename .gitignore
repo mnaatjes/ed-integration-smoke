@@ -58,3 +58,9 @@ Thumbs.db
 # Local-only session handoff and agent hydration notes
 .local/
 .agents/
+.scratch/
+logs/
+observability/volumes/
+observability/grafana/data/
+*.duckdb
+*.duckdb.wal

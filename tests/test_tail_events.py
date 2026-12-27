@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from rich.console import Console
 
-from scripts.tail_events import resolve_event_class, run_tail
+from scripts.analytics.tail_events import resolve_event_class, run_tail
 
 
 class _FakeRawFrameStream:

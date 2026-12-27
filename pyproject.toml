@@ -23,13 +23,12 @@ dependencies = [
     "ed-monitor[otel]",
     "ed-probes",
     "ed-rules",
+    "ed-harness",
+    "duckdb>=1.1.0",
     "rich>=13.0.0",
     "typer>=0.15.0",
     "textual>=1.0.0",
 ]
-
-[project.scripts]
-ed-smoke-session = "ed_smoke_harness.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -49,6 +48,7 @@ ed-telemetry = { git = "https://github.com/mnaatjes/ed-telemetry.git", rev = "v1
 ed-monitor = { git = "https://github.com/mnaatjes/ed-monitor.git", tag = "v0.1.0" }
 ed-probes = { git = "https://github.com/mnaatjes/ed-probes.git", branch = "main" }
 ed-rules = { git = "https://github.com/mnaatjes/ed-rules.git", tag = "v0.2.0" }
+ed-harness = { git = "https://github.com/mnaatjes/ed-harness.git", tag = "v0.3.0" }
 
 [dependency-groups]
 dev = [
@@ -56,6 +56,7 @@ dev = [
     "pytest-asyncio>=0.23.0",
     "ruff>=0.7.3",
     "mypy>=1.13.0",
+    "import-linter>=2.1",
 ]
 
 [tool.ruff]
@@ -64,6 +65,12 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"prototypes/frontier_scout/**" = ["E501", "I001", "UP035", "F401"]
+"prototypes/exobio_scout/**" = ["E501", "I001", "F401", "B023", "UP035"]
+"prototypes/render_frontier_*.py" = ["E501", "B905"]
+"prototypes/ui_workbench/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -101,11 +108,23 @@ module = [
     "ed_probes",
     "ed_rules.*",
     "ed_rules",
+    "ed_harness.*",
+    "ed_harness",
 ]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "src"]
+pythonpath = [
+    ".",
+    "prototypes/exobio_scout/src",
+    "prototypes/frontier_scout/src",
+    "prototypes/bayesian_pipeline/src",
+    "src",
+]
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra -q"
+markers = [
+    "smoke: live fleet smoke tests (deselect with -m 'not smoke')",
+]
 
