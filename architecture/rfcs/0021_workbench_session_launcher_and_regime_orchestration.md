@@ -30,14 +30,13 @@ This RFC proposes a **thin, single-file session launcher** (`scripts/session.py`
 
 ## 2. Operational Regimes
 
-`ed-integration-smoke` operates across four distinct regimes:
+`scripts/session.py` orchestrates three operational session regimes (`live`, `replay`, `export`). *(Test-suite verification via `pytest -m smoke` is **outside** `session.py` scope and remains an explicit `pytest` command.)*
 
 | Regime | Purpose | Primary Tool | When Used |
 | :--- | :--- | :--- | :--- |
 | **`live` (Capture)** | Stream real-time events from `ed-telemetry` into durable sinks and OTLP observability | `ed-harness capture` | While *Elite Dangerous* is running |
 | **`replay` (Offline Stream)** | Re-stream a saved `.jsonl` / `.jsonl.gz` corpus through `JsonlReplayIngressAdapter` | `ed-harness replay` / `--replay` | Offline debugging, prototype iteration, and OTLP replay |
 | **`export` (Batch Bundle)** | Run Stage 2 `BundleCalculatorPort` calculators over a saved corpus into a portable bundle | `export_corpus_bundle()` / `ed-harness export` | Post-session summary generation and cross-session inspection |
-| **`smoke` (On-Demand Verification)** | Run `@pytest.mark.smoke` live fleet integration/contract checks (`ed-harness/tests/smoke/` preflight and `ed-integration-smoke/tests/smoke/`) | `pytest -m smoke` | Explicit on-demand verification after fleet package upgrades or debugging (never auto-run at session startup) |
 
 ---
 
@@ -63,8 +62,7 @@ The Session CLI **does not** launch terminal dashboards, prototypes, or `tail_*`
 3. **Prototypes (`prototypes/`):**
    * `prototypes/exobio_scout/src/exobio_scout/bayesian_regimes.py` (`exobio_bayesian_watch`): Run independently in another terminal with `--live` or `--replay <session.jsonl>`.
 4. **Analytics Watchers (`scripts/analytics/`):**
-   * `tail_events.py`, `tail_otel.py`, `watch_state.py`: Lightweight terminal inspection scripts run independently.
-   * **Planned Standardization (`scripts/lib/`):** Follow-up work should organize shared borderless Rich formatting, color tokens, and table/rule helpers under `scripts/lib/ui/` alongside a shared tailer base in `scripts/lib/tailers.py` (following [Command Line Interface Guidelines](https://clig.dev/), [Rich](https://rich.readthedocs.io/en/stable/), and [`NO_COLOR`](https://no-color.org/)).
+   * `tail_events.py`, `tail_otel.py`, `watch_state.py`: Lightweight terminal inspection scripts run independently. Shared CLI UI/tailer standardization is spun off to **RFC 0022** (`architecture/rfcs/0022_cli_ui_standardization_and_tailer_library.md`).
 
 ### 3.3 Regime & Tooling Compatibility Matrix
 
@@ -101,12 +99,15 @@ When the operator runs `session.py live`, defaults favor **zero data loss + imme
 
 ### 4.3 Export Regime Selection Criteria (`session.py export`)
 
-Passing 6–8 calculator names on every CLI invocation is error-prone. Following declarative-config best practices, `scripts/session.py export` should support **named batch profiles in a declarative config file (`bundles.toml`, parsed via stdlib `tomllib`)** plus optional CLI overrides, invoking `ed_harness.export_corpus_bundle()` under the hood:
+Passing 6–8 calculator names on every CLI invocation is error-prone. `scripts/session.py export` should support **named batch profiles in a YAML config file (`bundles.yaml`, parsed with `pyyaml`)** plus optional CLI overrides, **with zero changes required in `ed-harness`**:
 
-1. **Declarative Bundle Profiles (`bundles.toml`):**
-   * Define repeatable named profiles (for example `[profiles.default]`, `[profiles.exobio_audit]`, `[profiles.latency_audit]`), each specifying `calculators`, `categories`, `source_dir`, and `compress`.
-   * Run a whole batch with one command: `session.py export --profile exobio_audit`.
-2. **CLI Override Flags (for ad-hoc runs):**
+1. **Layering Boundary (`ed-integration-smoke` only):**
+   * `ed-harness` remains unchanged—`ed_harness.export_corpus_bundle()` already accepts `calculators: Sequence[BundleCalculatorPort] | None`.
+   * `scripts/session.py` parses `bundles.yaml` in `ed-integration-smoke`, maps calculator names to `ed_harness.core.calculators.*` instances, applies any category filters, and passes them into `export_corpus_bundle()`.
+2. **Declarative Bundle Profiles (`bundles.yaml`):**
+   * Define repeatable named profiles (`default`, `exobio_audit`, `latency_audit`), each specifying `calculators`, `categories`, `source_dir`, and `compress`.
+   * Run a batch with one command: `session.py export --profile exobio_audit`.
+3. **CLI Override Flags (for ad-hoc runs):**
    * `--calculators`: `all` (default), `builtin`, `extended`, or comma-separated names from `ed_harness.core.calculators`:
      * Built-in: `CoOccurrenceCalculator`, `FrequencyCalculator`
      * Extended: `HydrationCoverageCalculator`, `PayloadSizeAndDedupCalculator`, `PropertyInventoryCalculator`, `RuleOutcomeSummaryCalculator`, `SessionProgressionCalculator`, `StatusFlagCoOccurrenceCalculator`
@@ -121,16 +122,16 @@ Passing 6–8 calculator names on every CLI invocation is error-prone. Following
 
 ```mermaid
 flowchart TD
-    A["User runs: session.py live | replay | export | down"] --> B["Preflight Checks (<2s): ed-telemetry HTTP, Docker/OTLP, or Corpus File"]
-    B -->|Failed| C["Print Rich Diagnostic & Exit Non-Zero"]
+    A["User runs: session.py live, replay, export, or down"] --> B["Preflight Checks (<2s): ed-telemetry HTTP, Docker/OTLP, or Corpus File"]
+    B -->|Failed| C["Print Rich Diagnostic and Exit Non-Zero"]
     B -->|Passed| D{"--otel enabled?"}
-    D -->|Yes| E["Ensure observability/docker-compose.yml is up (ports 3000, 4317)"]
+    D -->|Yes| E["Ensure observability/docker-compose.yml is up on ports 3000 and 4317"]
     D -->|No| F["Skip Docker"]
-    E --> G["Spawn single mode-specific ed-harness child: capture (live) OR replay (replay)"]
+    E --> G["Spawn mode-specific ed-harness child: capture or replay"]
     F --> G
-    G --> H["Render Live Control-Plane Health Table (PID, uptime, file size, Grafana URL)"]
-    H --> I["Separate Terminal: User runs prototypes / replay_explorer / tail_* as needed"]
-    H -->|Ctrl+C / SIGTERM (or replay EOF)| J["Terminate ed-harness cleanly & flush sinks"]
+    G --> H["Render Live Control-Plane Health Table: PID, uptime, file size, Grafana URL"]
+    H --> I["Separate Terminal: User runs prototypes, replay_explorer, or tail scripts"]
+    H -->|Ctrl+C, SIGTERM, or EOF| J["Terminate ed-harness cleanly and flush sinks"]
 ```
 
 **Subprocess Lifecycle Note:** `ed-harness` is **not** an always-running background daemon across modes. `session.py` spawns exactly one child process for the chosen regime:
@@ -140,29 +141,27 @@ flowchart TD
 ### 5.2 Startup Preflight vs. Smoke Tests
 
 * **Startup Preflight (Always Runs, `<2s`):** Lightweight `GET <url>/api/v1/health` (or `/api/v1/state`) and Docker port checks. Fast, non-intrusive, and does **not** run `pytest`.
-* **Smoke Tests (`pytest -m smoke`):** **Never** auto-executed on session startup (doing so would add latency and couple interactive sessions to test-runner state). Run explicitly via `session.py smoke` or `.venv/bin/pytest -m smoke` after fleet dependency upgrades.
+* **Smoke Tests (`pytest -m smoke`):** Outside `scripts/session.py` scope. Run `.venv/bin/pytest -m smoke` directly when verifying live fleet integration after dependency upgrades.
 
-### 5.3 Live Control-Plane Health Loop
+### 5.3 Minimal CLI Presentation Layer & Health Loop
 
-While `ed-harness` runs, `scripts/session.py` stays in the foreground as a lightweight control-plane monitor (using `rich.live.Live` or periodic status lines):
+To keep `scripts/session.py` decoupled from future `scripts/lib/ui/` work (**RFC 0022**), all terminal rendering inside `scripts/session.py` sits behind a thin, swappable presenter boundary (a `SessionStatus` snapshot dataclass + `SessionPresenter` / `render_status(snapshot)` helper using `rich.table.Table` and `rich.console.Console`):
 
-* **Process Status:** `ed-harness` PID, elapsed uptime, and exit-code watch (alerts immediately if `ed-harness` crashes).
-* **Sink Telemetry:** Active `.jsonl` path and live byte size / line growth.
-* **Observability Status:** `otel-lgtm` container health (`Up` / `Stopped`) and clickable Grafana URL (`http://192.168.1.106:3000` or `http://localhost:3000`).
+* **Swappable Boundary:** Business/orchestration logic produces pure `SessionStatus` data (PID, uptime, `.jsonl` path/bytes, `otel-lgtm` state, Grafana URL); the presenter formats it cleanly for SSH terminals and can later be swapped to import `scripts/lib/ui/` without changing orchestration logic.
 * **Signal Handling:** Traps `SIGINT` / `SIGTERM` to forward termination to `ed-harness` and flush sinks cleanly without leaving orphan processes.
 
 ---
 
 ## 6. Architectural Constraints & Non-Goals
 
-* **No `src/` Package:** `scripts/session.py` lives strictly under `scripts/` (`subprocess` / `urllib` / `rich` only). It must not reintroduce worker registries, custom IPC protocols, or SQLite diagnostics stores.
+* **No `src/` Package:** `scripts/session.py` lives strictly under `scripts/` (`subprocess` / `urllib` / `rich` / `pyyaml` only). It must not reintroduce worker registries, custom IPC protocols, or SQLite diagnostics stores.
 * **Boundary Compliance:** Must preserve `INV-WB-SEG-01`, `INV-WB-NO-LEGACY-01`, and `.importlinter` contracts (`tests/architecture/test_workbench_invariants.py`).
-* **Testability:** Unit tests under `tests/unit/` must verify CLI argument parsing, calculator selection, default sink path generation, and preflight/subprocess command construction using mocks without requiring Docker or a live game.
+* **Testability:** Unit tests under `tests/unit/` must verify CLI argument parsing, `bundles.yaml` profile loading, calculator selection, default sink path generation, and preflight/subprocess command construction using mocks without requiring Docker or a live game.
 
 ---
 
 ## 7. Next Steps
 
 1. Review and merge PR #54 (RFC 0021).
-2. Implement `scripts/session.py` and `tests/unit/test_session_launcher.py` behind a dry-run verification plan.
-3. Follow up with a `scripts/lib/` standardization pass for `scripts/analytics/` (`tail_events.py`, `tail_otel.py`, `watch_state.py`).
+2. Implement `scripts/session.py`, `bundles.yaml`, and `tests/unit/test_session_launcher.py` behind a dry-run verification plan.
+3. Review RFC 0022 (`architecture/rfcs/0022_cli_ui_standardization_and_tailer_library.md`) for shared `scripts/lib/ui/` and tailer standardization.
