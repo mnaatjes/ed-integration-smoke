@@ -57,6 +57,17 @@ scripts/
    * Respect `NO_COLOR` (`https://no-color.org/`) and non-TTY stdout automatically.
    * Support `--json` output mode across tailers and status tools for piping to `jq` or scripts.
 
+### 3.1 Event Line Formatting Convention (Anatomy)
+
+Live tailers (such as `scripts/analytics/tail_events.py`) follow a compact, greppable single-line format modeled after Unix/observability logging idioms, e.g. `22:25:32 [CTRL] StreamConnectedEvent timestamp=''`:
+
+| Segment | Origin / Convention | Purpose |
+| :--- | :--- | :--- |
+| **`22:25:32`** | **ISO 8601 time-of-day** (`HH:MM:SS`) | Shortened timestamp that fits narrow terminals without wrapping. |
+| **`[CTRL]`** | **Bracketed tag** (syslog / `logging` style) | Visually separates event categories (`[CTRL]`, `[EVENT]`, `[ERR]`) at a glance. |
+| **`StreamConnectedEvent`** | **Type / event identifier** | Names the domain object or event class immediately after the tag. |
+| **`timestamp=''`** | **`logfmt` (`key=value`)** | Human-scannable and `grep`-friendly structured key-value fields. |
+
 ---
 
 ## 4. Shared Tailer Base (`scripts/lib/tailers.py`)
@@ -66,11 +77,15 @@ scripts/
 
 ---
 
-## 5. Professional CLI UI References
+## 5. Authoritative CLI UI & Output References
 
 * **Command Line Interface Guidelines:** [https://clig.dev/](https://clig.dev/)
-* **Rich Documentation (Tables, Rules, Themes, Live):** [https://rich.readthedocs.io/en/stable/](https://rich.readthedocs.io/en/stable/)
+* **12 Factor CLI Apps:** [https://medium.com/@jdxcode/12-factor-cli-apps-dd3c227a0e46](https://medium.com/@jdxcode/12-factor-cli-apps-dd3c227a0e46)
+* **POSIX Utility Conventions:** [https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap12.html](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap12.html)
+* **GNU Coding Standards (CLI):** [https://www.gnu.org/prep/standards/html_node/Command_002dLine-Interfaces.html](https://www.gnu.org/prep/standards/html_node/Command_002dLine-Interfaces.html)
 * **`NO_COLOR` Standard:** [https://no-color.org/](https://no-color.org/)
+* **`logfmt` Structured Logging:** [https://brandur.org/logfmt](https://brandur.org/logfmt)
+* **Rich Documentation (Tables, Rules, Themes, Live):** [https://rich.readthedocs.io/en/stable/](https://rich.readthedocs.io/en/stable/)
 * **Twelve-Factor App (Logs & Config):** [https://12factor.net/](https://12factor.net/)
 * **Typer CLI Conventions:** [https://typer.tiangolo.com/](https://typer.tiangolo.com/)
 
