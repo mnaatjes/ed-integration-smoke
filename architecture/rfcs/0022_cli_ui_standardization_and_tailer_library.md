@@ -101,6 +101,9 @@ Live tailers (such as `scripts/analytics/tail_events.py`) follow a compact, grep
 * **Rich Documentation (Tables, Rules, Themes, Live):** [https://rich.readthedocs.io/en/stable/](https://rich.readthedocs.io/en/stable/)
 * **Twelve-Factor App (Logs & Config):** [https://12factor.net/](https://12factor.net/)
 * **Typer CLI Conventions:** [https://typer.tiangolo.com/](https://typer.tiangolo.com/)
+* **Heroku CLI Style Guide (Human vs. Machine Output, `grep`-Parseable Tables, Color):** [https://devcenter.heroku.com/articles/cli-style-guide](https://devcenter.heroku.com/articles/cli-style-guide)
+* **Microsoft Azure CLI — Output Formats (`table`, `json`, `yaml`, `tsv`, `none`):** [https://learn.microsoft.com/en-us/cli/azure/format-output-azure-cli](https://learn.microsoft.com/en-us/cli/azure/format-output-azure-cli)
+* **Evil Martians — CLI UX Best Practices (Progress & Live Terminal Displays):** [https://evilmartians.com/chronicles/cli-ux-best-practices-3-patterns-for-improving-progress-displays](https://evilmartians.com/chronicles/cli-ux-best-practices-3-patterns-for-improving-progress-displays)
 
 ---
 
