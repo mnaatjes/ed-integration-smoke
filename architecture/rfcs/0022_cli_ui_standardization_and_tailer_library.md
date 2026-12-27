@@ -81,6 +81,16 @@ Live tailers (such as `scripts/analytics/tail_events.py`) follow a compact, grep
 | **4. Dev-friendly column layout** | `info \| Stopping all fetchers  tag=...` | Human TTY mode surfaces `level` and `msg` on the left and dims `key=value` pairs on the right; `--plain` emits unstyled `logfmt`. |
 | **5. Carry context on one line** | `tag=request_error error_class=NoMethodError status=500` | Attaching session/event context lets a single line explain an outcome or failure. |
 
+### 3.2 Progress, Spinners, and Status Conventions
+
+Built on native `rich.progress.Progress`, `rich.console.Console.status()`, and `rich.live.Live` (no external Go/TUI ports):
+
+1. **Avoid the silent treatment (with `--quiet`):** Always show meaningful progress during work and leave a concise summary when done; offer `--quiet` for scripts.
+2. **Event-driven spinners (short / unknown-duration work):** Use spinners only for brief steps without a known total, and advance/tick on actual progress so a stalled process stops spinning instead of faking activity.
+3. **`X / Y` counters (preferred when total is known):** Display `completed / total` (e.g., `120 / 500 events`) so users can gauge remaining time and spot hangs.
+4. **Progress bars only for lengthy/parallel batch work:** Skip bars for quick sequential steps; use a single overall bar when tracking a multi-step batch job.
+5. **Clean final log & tense shift (`-ing` → `-ed`):** Clear transient spinners/bars on completion, respect `NO_COLOR`/`--no-color`/`--plain`, and switch active verbs (`Exporting...`, `Stopping...`) to past tense (`Exported...`, `Stopped...`) once finished.
+
 ---
 
 ## 4. Shared Tailer Base (`scripts/lib/tailers.py`)

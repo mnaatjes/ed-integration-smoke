@@ -51,6 +51,17 @@ Add consistent global flags to `scripts/session.py`:
 * **`live` / `replay`:** On clean exit, print capture/session summary (path, byte count, exit code) and suggest the next logical command (for example, `session.py export` or `session.py down`).
 * **`export`:** Print the output bundle directory and file count, or structured JSON when `--json` is passed.
 
+### 2.4 Per-Command Progress & Status Behavior
+
+Following the progress conventions in RFC 0022 Section 3.2 (implemented with `rich.progress.Progress`, `Console.status()`, and `rich.live.Live` on TTYs):
+
+| Command | Behavior | Rationale |
+| :--- | :--- | :--- |
+| **`live` & `tail`** | Keep `Live` status table; **no progress bar**; tie activity indicator to actual incoming bytes/frames. | Open-ended stream has no `Y` total; event-driven ticking reveals stalls. |
+| **`replay`** | **Single `X / Y` + `Progress` bar** (TTY only, cleared on exit). | Corpus size / `--max-events` is known upfront. |
+| **`export`** | **Spinner or `X / Y` step indicator**, clearing to `[OK] Exported bundle to ...` | Gives feedback during Stage 2 aggregation and leaves a clean past-tense log. |
+| **`down`** | `Stopping observability stack...` → `[OK] Stopped observability stack.` | Replaces current silent exit with clear `-ing` → `-ed` state transition. |
+
 ---
 
 ## 3. Error Handling Upgrades (`clig.dev/#errors`)
