@@ -83,6 +83,46 @@ In addition to existing `/data/`, `.local/`, and `.agents/` entries, `.gitignore
 * `*.duckdb` and `*.duckdb.wal` — Ignores local DuckDB analytical database files.
 * `.scratch/` — Ignores temporary local verification scripts.
 
+### 2.4 `pyproject.toml` Updates & `ed-harness` Integration
+
+**Scope Note:** All changes in this ADR affect **`ed-integration-smoke` ONLY** and make **zero modifications** to `ed-harness`.
+
+1. **Dependencies (`[project].dependencies`):**
+   * Add `"ed-harness"` (and `"duckdb>=1.1.0"` for `dashboards/` and `scripts/analytics/`).
+   * Pin `ed-harness = { git = "https://github.com/mnaatjes/ed-harness.git", tag = "v0.3.0" }` under `[tool.uv.sources]`.
+2. **Scripts (`[project.scripts]`):**
+   * Remove `ed-smoke-session = "ed_smoke_harness.cli:main"`.
+3. **Package Discovery & Pytest (`[tool.pytest.ini_options]`):**
+   * Configure `pythonpath = ["."]` so `prototypes/`, `dashboards/`, and `incubator/` resolve cleanly without root-level `dto/`/`use_cases/`/`widgets/`/`workbench/` clutter.
+   * Add `"import-linter>=2.1"` to `[dependency-groups].dev` for automated boundary enforcement.
+
+### 2.5 Workbench Invariants & Enforcement Gates
+
+| ID | Rule | Enforcement Mechanism |
+| :--- | :--- | :--- |
+| **`INV-WB-SEG-01`** | **Prototype vs. Incubator Segregation:** `prototypes/` MUST NOT contain `incubator/` subdirectories and `incubator/` MUST NOT contain `prototypes/` subdirectories; `prototypes/` and `incubator/` MUST NOT import from each other. | `.importlinter` independence contract + `tests/architecture/test_workbench_invariants.py` |
+| **`INV-WB-INC-01`** | **Incubator Purity:** `incubator/*/src/` MUST NOT import `ed_harness.adapters.*`, `ed_harness.bootstrap.*`, `rich`, `textual`, or `duckdb` (graduating libraries remain transport- and UI-agnostic). | `.importlinter` forbidden contract + AST check in `test_workbench_invariants.py` |
+| **`INV-WB-PROTO-01`** | **Prototype Boundary:** Prototype domain modules consume `ed_harness.IngressPort` / `HarnessEnvelope`; concrete live or `JsonlReplayIngressAdapter` wiring is allowed only in each prototype's CLI/entrypoint. | AST check in `test_workbench_invariants.py` |
+| **`INV-WB-NO-LEGACY-01`** | **Zero Legacy Harness Imports:** `prototypes/`, `dashboards/`, `scripts/`, and `tests/` MUST NOT import deprecated `ed_smoke_harness`. | AST check in `test_workbench_invariants.py` |
+
+### 2.6 Prototype Refactoring Plan (`prototypes/`)
+
+1. **`prototypes/exobio_scout/`:** Move from `scripts/prototypes/exobio_scout/`. Refactor `exobio_bayesian_watch` entrypoint to accept `IngressPort` (`--live` via `EdEventClientIngressAdapter` or `--replay <file.jsonl>` via `JsonlReplayIngressAdapter`), keeping `analytics/` and `normalizers/` pure.
+2. **`prototypes/frontier_scout/` & `prototypes/bayesian_pipeline/`:** Move from `scripts/prototypes/`. Separate pure pipeline/graph logic from CLI plotting scripts (`render_frontier_plot.py`, `render_frontier_tree.py`).
+3. **`prototypes/ui_workbench/`:** Consolidate root `dto/`, `use_cases/`, `widgets/`, `workbench/`, and `scripts/preview_*.py` under `prototypes/ui_workbench/` and rewrite internal imports to `prototypes.ui_workbench.*`.
+
+### 2.7 Observability & Dashboards Implementation and Testing
+
+1. **OpenTelemetry Stack (`observability/`):**
+   * **`observability/docker-compose.yml`:** Single-command `grafana/otel-lgtm` service (OTLP gRPC `:4317`, HTTP `:4318`, Grafana UI `:3000`).
+   * **`observability/otel-collector.yaml`:** Receiver/pipeline config for `ed-harness capture --otlp http://localhost:4317`.
+   * **`observability/grafana/dashboards/`:** Provisioned JSON dashboards tracking `ed-harness` / `ed-*` latencies (`apply_event_ms`, `sse_ingest_ms`), loop lag, and `ed-rules` hit rates.
+   * **Testing:** `tests/unit/test_observability_config.py` validates YAML/JSON syntax, required OTLP ports, and dashboard JSON structure offline (no Docker required in CI).
+2. **Live & Replay Domain Dashboards (`dashboards/`):**
+   * **`dashboards/live_cockpit.py`:** Textual/Rich live terminal cockpit consuming `ed-harness` `IngressPort` (`--live` or `--replay`).
+   * **`dashboards/replay_explorer.py`:** DuckDB/Python offline explorer querying `.jsonl`, `.jsonl.gz`, `.parquet`, or Stage 2 bundles (`frequencies.json`, `property_inventory.json`, `status_flags.json`).
+   * **Testing:** Tested offline in `tests/replay/` and `tests/unit/` using `ed-harness`'s `pytest11` fixtures (`make_envelope`, `make_replay_ingress`, `make_bundle_exporter`) with zero live `ed-telemetry` dependency.
+
 ## 3. Consequences
 
 * **Positive:** Eliminates root-level module scatter, cleanly isolates `prototypes/`, `incubator/`, `observability/`, and `dashboards/`, and removes ~1,500+ lines of deprecated `ed-smoke-harness` plumbing.
