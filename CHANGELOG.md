@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+### Added
+- Read-only `scripts/session.py status` subcommand (`--json`, `--plain`, `--quiet`, `--no-color`, `help status`) reporting `ed-harness` process liveness, `ed-telemetry` `/api/v1/health`, `ed-harness-otel-lgtm` container state, and latest `.local/captures/session_*.jsonl` ([ADR 0040](architecture/adr/0040_session_status_command.md)).
+- Updated Diátaxis docs [`docs/how-to/run_workbench_sessions.md`](docs/how-to/run_workbench_sessions.md) and [`docs/reference/session_cli_and_config.md`](docs/reference/session_cli_and_config.md), plus unit tests in `tests/unit/test_session_launcher.py`.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added
