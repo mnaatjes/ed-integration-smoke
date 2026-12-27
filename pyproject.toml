@@ -57,6 +57,7 @@ dev = [
     "ruff>=0.7.3",
     "mypy>=1.13.0",
     "import-linter>=2.1",
+    "bump-my-version>=1.8.8",
 ]
 
 [tool.ruff]
@@ -127,4 +128,16 @@ addopts = "-ra -q"
 markers = [
     "smoke: live fleet smoke tests (deselect with -m 'not smoke')",
 ]
+
+[tool.bumpversion]
+current_version = "0.2.0"
+commit = true
+tag = true
+tag_name = "v{new_version}"
+message = "chore(release): bump version {current_version} -> {new_version}"
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
 

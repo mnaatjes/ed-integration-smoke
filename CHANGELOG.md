@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
+- Adopted `ed-harness` (`v0.3.0`) and `duckdb>=1.1.0` in `pyproject.toml`, replacing legacy `ed-smoke-harness`.
+- Implemented Grafana `otel-lgtm` observability stack (`observability/docker-compose.yml`, `observability/otel-collector.yaml`, `observability/grafana/dashboards/ed_harness_overview.json`) with offline config validation (`tests/unit/test_observability_config.py`).
+- Implemented read-only dashboards (`dashboards/live_cockpit.py` consuming `IngressPort`, `dashboards/replay_explorer.py` using DuckDB) and `ed-harness` `pytest11` replay tests (`tests/replay/test_dashboards_replay.py`).
+- Added architectural boundary gates (`.importlinter`, `tests/architecture/test_workbench_invariants.py`) enforcing `INV-WB-SEG-01`, `INV-WB-INC-01`, `INV-WB-PROTO-01`, and `INV-WB-NO-LEGACY-01`.
+- Authored [ADR 0036](architecture/adr/0036_workbench_directory_topology_and_legacy_cleanup.md), [RFC 0019](architecture/rfcs/0019_ed_integration_smoke_workbench_and_ed_harness_adoption.md), and [RFC 0020](architecture/rfcs/0020_legacy_worker_decomposition_plan.md).
+
+### Changed
+- Consolidated prototypes (`exobio_scout`, `frontier_scout`, `bayesian_pipeline`, `ui_workbench/`) under `prototypes/`, analytics scripts under `scripts/analytics/`, and refactored `exobio_scout.bayesian_regimes` to consume `ed_harness.IngressPort` (`--live` / `--replay`).
+- Updated `.gitignore` to exclude `logs/`, `observability/volumes/`, `observability/grafana/data/`, `*.duckdb`, `*.duckdb.wal`, and `.scratch/`.
+
+### Removed
+- Removed deprecated `src/ed_smoke_harness/`, `smoke_registry.toml`, `ed-smoke-session` entrypoint, `apps/`, legacy `logs/*.jsonl`, legacy worker docs, and 13 superseded `ed_smoke_harness` test files.
+
+### Previous Additions (Pre-0.3.0 Workbench)
 - Implemented `exobio_scout` Spansh streaming aggregator (`spansh_streamer.py`) and pluggable frequency analytics harness (`analytics/`) with 8 calculators (`star_bio_prior`, `star_to_planet`, `planet_bio_genus`, `planet_atmosphere_corr`, `atmosphere_bio_genus`, `star_body_corr`, `body_hierarchy_bio`, `body_count_threshold`) outputting per-calculator Markdown, JSON, and normalized `ed-models` Python priors (`priors/*.py`).
 - Implemented Spansh-to-`ed-models` normalization collection, scored evaluation, HiTL review pipeline ([RFC 0007](architecture/rfcs/0007_spansh_ed_models_normalization_and_hitl_pipeline.md), `architecture/research/exobio/normalization_hitl_review.md`), `PropertyNormalizerPort`, and `SpanshNormalizer` ([ADR 0029](architecture/adr/0029_universal_external_catalog_normalizer_architecture.md), [ADR 0030](architecture/adr/0030_spansh_to_ed_models_normalization_specification.md)).
 - Implemented standalone `bayesian_pipeline` prototype package (`scripts/prototypes/bayesian_pipeline/`, [ADR 0031](architecture/adr/0031_event_driven_sequential_bayesian_pipeline_architecture.md)) providing a Two-Plane Hexagonal `Builder` (`RegimeRegistry`, `BindingRegistry`, `compile_pipeline`) and `Runtime` (`PipelineEngine`, `SequentialBayesianReducer`, `BeliefState`).
