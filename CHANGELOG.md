@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added Diátaxis how-to guide [`docs/how-to/collect_and_view_telemetry_in_grafana.md`](docs/how-to/collect_and_view_telemetry_in_grafana.md) covering *Elite Dangerous* + `ed-harness` capture, `observability/` stack startup, and ADHD-friendly Grafana Web UI workflows.
+
 ## [0.3.1] - 2026-12-27
 
 ### Removed
