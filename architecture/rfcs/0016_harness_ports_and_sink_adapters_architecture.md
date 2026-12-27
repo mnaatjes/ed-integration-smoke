@@ -10,7 +10,7 @@ status: "draft"
 
 ## 1. Context & Scope
 
-This RFC defines **only** the hexagonal Port and Adapter contracts governing data flows in the `ed-smoke-harness` refactor/replacement (`ed-harness`). Process supervision, worker scheduling, CLI ergonomics, and dashboard rendering are out of scope and will be addressed separately.
+This RFC defines **only** the hexagonal Port and Adapter contracts governing data flows in the standalone **`ed-harness`** package (`mnaatjes/ed-harness`, see [RFC 0017](0017_ed_harness_standalone_package_architecture.md)), which replaces `ed-smoke-harness`'s data-collection, sink, and export responsibilities. Process supervision, worker scheduling, CLI ergonomics, and dashboard rendering are out of scope and will be addressed separately.
 
 Across the `ed-*` ecosystem, runtime workflows converge four distinct data categories:
 
@@ -19,7 +19,7 @@ Across the `ed-*` ecosystem, runtime workflows converge four distinct data categ
 3. **Rule Outcomes:** `Decision` / outcome records emitted by `ed-rules`.
 4. **Observability Signals:** Scalar timings, counters, and health metrics (`MetricRecord`) from `ed-probes` and `ed-monitor`.
 
-Currently, `ed-smoke-harness` couples data capture and analysis directly to local SQLite schemas (`.local/db/corpus_cache.db`, `.local/db/diagnostics.db`). This RFC replaces that coupling with a strict Port/Adapter boundary so data can be captured, fanned out, and exported across formats without modifying core workflows.
+Currently, `ed-smoke-harness` couples data capture and analysis directly to local SQLite schemas inside `ed-integration-smoke` (`.local/db/corpus_cache.db`, `.local/db/diagnostics.db`). This RFC replaces that coupling with a strict Port/Adapter boundary inside standalone `ed-harness` so data can be captured, fanned out, and exported across formats without modifying core workflows.
 
 ## 2. Architecture Overview
 
