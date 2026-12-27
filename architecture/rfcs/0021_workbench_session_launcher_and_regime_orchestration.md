@@ -3,15 +3,16 @@ title: "RFC 0021: Workbench Session Launcher and Regime Orchestration"
 tags: ["rfc", "ed-integration-smoke", "ed-harness", "cli", "orchestration", "observability"]
 created_at: "2026-12-27"
 last_updated_at: "2026-12-27"
-status: "draft"
+status: "accepted"
 ---
 
 # RFC 0021: Workbench Session Launcher and Regime Orchestration
 
-* **Status:** Draft
+* **Status:** Accepted (`architecture/adr/0038_workbench_session_launcher_and_regime_orchestration.md`)
 * **Date:** 2026-12-27
 * **Author:** `@mnaatjes`
 * **References:**
+  * `architecture/adr/0038_workbench_session_launcher_and_regime_orchestration.md`
   * `architecture/adr/0036_workbench_directory_topology_and_legacy_cleanup.md`
   * `architecture/adr/0037_deprecate_ui_workbench_prototypes.md`
   * `architecture/rfcs/0020_legacy_worker_decomposition_plan.md`
