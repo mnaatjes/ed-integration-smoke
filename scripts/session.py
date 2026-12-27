@@ -39,6 +39,7 @@ from scripts.lib.tailers import TailConfig, TailView, run_tail
 from scripts.lib.ui import (
     OutputMode,
     create_console,
+    format_logfmt,
     kv_table,
     resolve_output_mode,
     status_badge,
@@ -542,6 +543,14 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     )
     p_tail.add_argument("--limit", type=int, default=None, help="Stop after N frames")
 
+    p_status = sub.add_parser(
+        "status",
+        parents=[global_parent],
+        help="Show read-only status of ed-harness, ed-telemetry, OTel, and captures",
+        epilog="Examples:\n  session.py status\n  session.py status --json",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
     p_help = sub.add_parser(
         "help", parents=[global_parent], help="Show help for session.py or a subcommand"
     )
@@ -553,6 +562,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         "export": p_export,
         "down": p_down,
         "tail": p_tail,
+        "status": p_status,
         "help": p_help,
     }
     return parser, subparsers
@@ -566,6 +576,53 @@ def _write_error_log(exc: Exception) -> Path:
     content = f"argv: {sys.argv!r}\nerror: {type(exc).__name__}: {exc}\n\n{traceback.format_exc()}"
     log_path.write_text(content, encoding="utf-8")
     return log_path
+
+
+def _collect_status_snapshot(cfg: SessionConfig) -> dict[str, Any]:
+    pgrep = subprocess.run(
+        ["pgrep", "-f", "ed-harness"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    pids = [p for p in pgrep.stdout.strip().splitlines() if p.strip()]
+    harness_state = f"running (PID {', '.join(pids)})" if pids else "not running"
+
+    telemetry_state = "unreachable"
+    try:
+        req = urllib.request.Request(f"{cfg.telemetry_url.rstrip('/')}/api/v1/health")
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            if resp.status == 200:
+                telemetry_state = f"ok ({cfg.telemetry_url})"
+    except Exception:
+        telemetry_state = f"unreachable ({cfg.telemetry_url})"
+
+    docker_res = subprocess.run(
+        ["docker", "ps", "--filter", "name=ed-harness-otel-lgtm", "--format", "{{.State}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    otel_raw = docker_res.stdout.strip()
+    otel_state = otel_raw if (docker_res.returncode == 0 and otel_raw) else "stopped"
+
+    latest_capture = "none"
+    if cfg.out_dir.exists():
+        captures = sorted(
+            cfg.out_dir.glob("session_*.jsonl"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if captures:
+            latest = captures[0]
+            latest_capture = f"{latest} ({latest.stat().st_size} bytes)"
+
+    return {
+        "ed_harness": harness_state,
+        "ed_telemetry": telemetry_state,
+        "otel_lgtm": otel_state,
+        "latest_capture": latest_capture,
+    }
 
 
 def _dispatch(
@@ -584,6 +641,23 @@ def _dispatch(
             "  .venv/bin/python scripts/session.py tail --view events\n\n"
             "Run 'session.py --help' for all options."
         )
+        return 0
+
+    if args.command == "status":
+        cfg = load_session_config(config_path=args.config)
+        snap = _collect_status_snapshot(cfg)
+        if mode == OutputMode.JSON:
+            print(json.dumps(snap))
+        elif mode == OutputMode.PLAIN:
+            print(format_logfmt(snap))
+        elif mode != OutputMode.QUIET:
+            rows = [
+                ("ed-harness", snap["ed_harness"]),
+                ("ed-telemetry", snap["ed_telemetry"]),
+                ("otel-lgtm", snap["otel_lgtm"]),
+                ("Latest Capture", snap["latest_capture"]),
+            ]
+            presenter.console.print(kv_table(rows))
         return 0
 
     if args.command == "help":

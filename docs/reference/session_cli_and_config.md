@@ -15,6 +15,7 @@ last_updated_at: "2026-12-27"
 | `replay <file>` | Stream a `.jsonl`/`.jsonl.gz` corpus via `ed-harness replay` | `--otel`, `--max-events` |
 | `export` | Run `ed_harness.export_corpus_bundle()` using `bundles.yaml` | `--profile`, `--bundles-config`, `--source-dir`, `--out`, `--calculators`, `--compress` |
 | `down` | Stop `observability/docker-compose.yml` | `--config` |
+| `status` | Show read-only status of `ed-harness`, `ed-telemetry`, OTel, and latest capture | `--config`, `--json`, `--plain`, `--quiet`, `--no-color` |
 
 Global flag: `--config <path>` loads an explicit YAML session file.
 

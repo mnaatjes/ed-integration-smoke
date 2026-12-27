@@ -24,6 +24,7 @@ last_updated_at: "2026-12-27"
 4. Stop the Grafana Docker container when done for the day:
 
    ```bash
+   .venv/bin/python scripts/session.py status
    .venv/bin/python scripts/session.py down
    ```
 

@@ -156,3 +156,34 @@ def test_main_missing_replay_file_returns_clean_error(capsys: pytest.CaptureFixt
     err = capsys.readouterr().err
     assert "[ERR]" in err
     assert "Traceback" not in err
+
+
+def test_main_status_json_plain_and_help(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+
+    from scripts import session
+
+    monkeypatch.setattr(
+        session,
+        "_collect_status_snapshot",
+        lambda _cfg: {
+            "ed_harness": "not running",
+            "ed_telemetry": "ok (http://michael-desktop:8080)",
+            "otel_lgtm": "running",
+            "latest_capture": "none",
+        },
+    )
+
+    assert session.main(["status", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert payload["otel_lgtm"] == "running"
+
+    assert session.main(["status", "--plain"]) == 0
+    plain = capsys.readouterr().out.strip()
+    assert "otel_lgtm=running" in plain
+
+    assert session.main(["help", "status"]) == 0
+    assert "status" in capsys.readouterr().out
