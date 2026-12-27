@@ -71,7 +71,6 @@ select = ["E", "F", "W", "I", "B", "UP"]
 "prototypes/frontier_scout/**" = ["E501", "I001", "UP035", "F401"]
 "prototypes/exobio_scout/**" = ["E501", "I001", "F401", "B023", "UP035"]
 "prototypes/render_frontier_*.py" = ["E501", "B905"]
-"prototypes/ui_workbench/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.13"
