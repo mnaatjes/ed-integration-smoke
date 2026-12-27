@@ -35,8 +35,12 @@ from rich.console import Console
 from rich.live import Live
 from rich.table import Table
 
-from scripts.lib.tailers import TailConfig, TailView, run_tail
-from scripts.lib.ui import (
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from scripts.lib.tailers import TailConfig, TailView, run_tail  # noqa: E402
+from scripts.lib.ui import (  # noqa: E402
     OutputMode,
     create_console,
     format_logfmt,
