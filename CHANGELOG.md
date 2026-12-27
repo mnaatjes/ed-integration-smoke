@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Added
+- Shared CLI UI library (`scripts/lib/ui/`) with `WORKBENCH_THEME`, ASCII-only status tokens, `NO_COLOR`/`TERM=dumb`/`--no-color` `Console` factory, zero-dependency `logfmt` formatter, and borderless Rich components ([RFC 0022](architecture/rfcs/0022_cli_ui_standardization_and_tailer_library.md), [ADR 0039](architecture/adr/0039_cli_ui_standardization_session_tail_and_clig_compliance.md), [SDD-016](architecture/designs/SDD-016_cli_ui_standardization_session_tail_and_clig_compliance.md)).
+- Shared observer/tailer library (`scripts/lib/tailers.py`) and `scripts/session.py tail` subcommand (`--view events|state|models|sink|otel`, `--limit`, `--json`, `--plain`) ([RFC 0023](architecture/rfcs/0023_session_tail_unification_and_observer_architecture.md)).
+- Unit tests in `tests/unit/test_cli_ui.py` and `tests/unit/test_tailers.py`, plus `clig.dev` help/error tests in `tests/unit/test_session_launcher.py`.
+
+### Changed
+- Upgraded `scripts/session.py` for `clig.dev` `#help`, `#output`, and `#errors` compliance: `RawDescriptionHelpFormatter` epilogs, concise no-argument help (`exit 0`), `help [topic]` routing, global `--json`/`--plain`/`-q`/`-v`/`--no-color`, `-ing` → `-ed` state transitions, and `.local/logs/session_error_*.log` traceback capture ([RFC 0024](architecture/rfcs/0024_session_cli_help_and_clig_compliance.md), [RFC 0025](architecture/rfcs/0025_session_cli_output_and_error_handling.md)).
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
