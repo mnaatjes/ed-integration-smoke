@@ -69,6 +69,18 @@ Live tailers (such as `scripts/analytics/tail_events.py`) follow a compact, grep
 | **`StreamConnectedEvent`** | **Type / event identifier** | Names the domain object or event class immediately after the tag. |
 | **`timestamp=''`** | **`logfmt` (`key=value`)** | Human-scannable and `grep`-friendly structured key-value fields. |
 
+#### Adopted `logfmt` Core Rules & Conventions (`https://brandur.org/logfmt`)
+
+`scripts/lib/ui/` and `scripts/lib/tailers.py` adopt the following `logfmt` conventions for event and log lines:
+
+| Rule | Pattern / Example | Purpose |
+| :--- | :--- | :--- |
+| **1. Flat `key=value` pairs** | `level=info tag=stopping_fetchers id=123` | Eliminates ad-hoc formatting guesswork; new attributes simply append `key=value`. |
+| **2. Quote values with spaces** | `msg="Stopping all fetchers"` | Keeps whitespace as the delimiter so `grep`, `awk`, and parsers never split values. |
+| **3. Include `msg` + `level` + `tag`** | `level=info msg="Stopping..." tag=stopping_fetchers` | `msg` supports quick human scanning; `tag` gives scripts and queries a stable identifier. |
+| **4. Dev-friendly column layout** | `info \| Stopping all fetchers  tag=...` | Human TTY mode surfaces `level` and `msg` on the left and dims `key=value` pairs on the right; `--plain` emits unstyled `logfmt`. |
+| **5. Carry context on one line** | `tag=request_error error_class=NoMethodError status=500` | Attaching session/event context lets a single line explain an outcome or failure. |
+
 ---
 
 ## 4. Shared Tailer Base (`scripts/lib/tailers.py`)
