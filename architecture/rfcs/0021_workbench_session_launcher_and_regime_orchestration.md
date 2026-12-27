@@ -37,7 +37,7 @@ This RFC proposes a **thin, single-file session launcher** (`scripts/session.py`
 | **`live` (Capture)** | Stream real-time events from `ed-telemetry` into durable sinks and OTLP observability | `ed-harness capture` | While *Elite Dangerous* is running |
 | **`replay` (Offline Stream)** | Re-stream a saved `.jsonl` / `.jsonl.gz` corpus through `JsonlReplayIngressAdapter` | `ed-harness replay` / `--replay` | Offline debugging, prototype iteration, and OTLP replay |
 | **`export` (Batch Bundle)** | Run Stage 2 `BundleCalculatorPort` calculators over a saved corpus into a portable bundle | `export_corpus_bundle()` / `ed-harness export` | Post-session summary generation and cross-session inspection |
-| **`smoke` (On-Demand Verification)** | Verify live fleet endpoints, schema hydration, and stream contracts | `pytest -m smoke` | Explicit verification after fleet package updates or debugging (not run automatically at session startup) |
+| **`smoke` (On-Demand Verification)** | Run `@pytest.mark.smoke` live fleet integration/contract checks (`ed-harness/tests/smoke/` preflight and `ed-integration-smoke/tests/smoke/`) | `pytest -m smoke` | Explicit on-demand verification after fleet package upgrades or debugging (never auto-run at session startup) |
 
 ---
 
@@ -64,7 +64,23 @@ The Session CLI **does not** launch terminal dashboards, prototypes, or `tail_*`
    * `prototypes/exobio_scout/src/exobio_scout/bayesian_regimes.py` (`exobio_bayesian_watch`): Run independently in another terminal with `--live` or `--replay <session.jsonl>`.
 4. **Analytics Watchers (`scripts/analytics/`):**
    * `tail_events.py`, `tail_otel.py`, `watch_state.py`: Lightweight terminal inspection scripts run independently.
-   * **Planned Standardization (`scripts/lib/`):** Follow-up work should extract shared CLI flags (`--url`, `--endpoint`, `--json`), `ed-telemetry` connection helpers, and unified Rich borderless output formatting into `scripts/lib/` so all `tail_*` / `watch_*` scripts share a consistent interface.
+   * **Planned Standardization (`scripts/lib/`):** Follow-up work should organize shared borderless Rich formatting, color tokens, and table/rule helpers under `scripts/lib/ui/` alongside a shared tailer base in `scripts/lib/tailers.py` (following [Command Line Interface Guidelines](https://clig.dev/), [Rich](https://rich.readthedocs.io/en/stable/), and [`NO_COLOR`](https://no-color.org/)).
+
+### 3.3 Regime & Tooling Compatibility Matrix
+
+| Component | Live | Offline / Replay | Batch Export | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **`observability/` (Grafana OTel-LGTM)** | Yes | Yes | No | Receives OTLP from both `capture --otlp` and `replay --otlp` |
+| **`ed-harness capture`** | Yes | No | No | Live `ed-telemetry` SSE/HTTP -> JSONL / SQLite / OTLP |
+| **`ed-harness replay`** | No | Yes | No | Saved `.jsonl`/`.jsonl.gz` -> sinks / OTLP |
+| **`ed-harness export` (`export_corpus_bundle`)** | No | No | Yes | Saved corpus directory -> Stage 2 bundle |
+| **`dashboards/live_cockpit.py`** | Planned | Yes | No | Consumes `IngressPort` (`--replay` today) |
+| **`dashboards/replay_explorer.py`** | No | Yes | Yes | DuckDB queries on `.jsonl` and exported `manifest.json` |
+| **`exobio_bayesian_watch`** | Yes | Yes | No | `IngressPort` (`--live` or `--replay`) |
+| **`frontier_scout` / `exobio_scout` CLI** | Yes | Yes | No | Queries `ed-telemetry` state or `--system` + EDSM/Spansh |
+| **`scripts/analytics/` (`tail_*`, `watch_state`)** | Yes | No | No | Tails live `ed-telemetry` / OTel streams |
+| **`tests/replay/`** | No | Yes | Yes | Offline `pytest` using `ed-harness` `pytest11` fixtures |
+| **`tests/smoke/`** | Yes | No | No | On-demand live fleet checks (`pytest -m smoke`) |
 
 ---
 
@@ -85,15 +101,17 @@ When the operator runs `session.py live`, defaults favor **zero data loss + imme
 
 ### 4.3 Export Regime Selection Criteria (`session.py export`)
 
-Because the bare `ed-harness export` CLI currently exposes `--source-dir`, `--out`, and `--compress`, `scripts/session.py export` should invoke `ed_harness.export_corpus_bundle()` directly so the user can select:
+Passing 6–8 calculator names on every CLI invocation is error-prone. Following declarative-config best practices, `scripts/session.py export` should support **named batch profiles in a declarative config file (`bundles.toml`, parsed via stdlib `tomllib`)** plus optional CLI overrides, invoking `ed_harness.export_corpus_bundle()` under the hood:
 
-1. **Calculators (`--calculators`):**
-   * **`all`** (default) or **`builtin`** / **`extended`**, or comma-separated names from `ed_harness.core.calculators`:
+1. **Declarative Bundle Profiles (`bundles.toml`):**
+   * Define repeatable named profiles (for example `[profiles.default]`, `[profiles.exobio_audit]`, `[profiles.latency_audit]`), each specifying `calculators`, `categories`, `source_dir`, and `compress`.
+   * Run a whole batch with one command: `session.py export --profile exobio_audit`.
+2. **CLI Override Flags (for ad-hoc runs):**
+   * `--calculators`: `all` (default), `builtin`, `extended`, or comma-separated names from `ed_harness.core.calculators`:
      * Built-in: `CoOccurrenceCalculator`, `FrequencyCalculator`
      * Extended: `HydrationCoverageCalculator`, `PayloadSizeAndDedupCalculator`, `PropertyInventoryCalculator`, `RuleOutcomeSummaryCalculator`, `SessionProgressionCalculator`, `StatusFlagCoOccurrenceCalculator`
-2. **Data Categories (`--categories`):**
-   * Filter or group by `ed_harness.DataCategory`: `raw_telemetry`, `hydrated_model`, `rule_outcome`, `observability_metric` (applied before export when a subset of envelope categories is requested).
-3. **Output Options:** `--source-dir` (default `.local/captures`), `--out` (default `.local/bundles/<timestamp>`), and `--compress` (`.jsonl.gz`).
+   * `--categories`: Filter by `ed_harness.DataCategory` (`raw_telemetry`, `hydrated_model`, `rule_outcome`, `observability_metric`).
+   * `--source-dir` (default `.local/captures`), `--out` (default `.local/bundles/<timestamp>`), and `--compress` (`.jsonl.gz`).
 
 ---
 
@@ -108,12 +126,16 @@ flowchart TD
     B -->|Passed| D{"--otel enabled?"}
     D -->|Yes| E["Ensure observability/docker-compose.yml is up (ports 3000, 4317)"]
     D -->|No| F["Skip Docker"]
-    E --> G["Spawn ed-harness capture/replay subprocess"]
+    E --> G["Spawn single mode-specific ed-harness child: capture (live) OR replay (replay)"]
     F --> G
     G --> H["Render Live Control-Plane Health Table (PID, uptime, file size, Grafana URL)"]
     H --> I["Separate Terminal: User runs prototypes / replay_explorer / tail_* as needed"]
-    H -->|Ctrl+C / SIGTERM| J["Terminate ed-harness cleanly & flush sinks"]
+    H -->|Ctrl+C / SIGTERM (or replay EOF)| J["Terminate ed-harness cleanly & flush sinks"]
 ```
+
+**Subprocess Lifecycle Note:** `ed-harness` is **not** an always-running background daemon across modes. `session.py` spawns exactly one child process for the chosen regime:
+* In **`live` mode**, it spawns `ed-harness capture` (runs continuously until `Ctrl+C` / `SIGTERM`).
+* In **`replay` mode**, it spawns `ed-harness replay --file <path>` (streams the file to configured sinks/OTLP and exits automatically at EOF).
 
 ### 5.2 Startup Preflight vs. Smoke Tests
 
