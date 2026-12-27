@@ -136,7 +136,35 @@ class BundleExportPort(Protocol):
 | **`OtlpSinkAdapter`** | OTLP (gRPC / HTTP) | `observability_metric` | Streams `MetricRecord`s to an OpenTelemetry Collector / Grafana stack; ignores or rejects raw domain payloads. |
 | **`CompositeSinkAdapter`** | Fan-out (`Sequence[DataSinkPort]`) | All 4 categories | Implements `DataSinkPort` and forwards each `write()` / `flush()` / `close()` to multiple adapters simultaneously. |
 
-## 5. Invariants
+## 5. Type Classifications & Output Gate Routing
+
+> **Note:** These payload types, envelope aliases, and gate constraints are captured here as architectural targets; formal codification and static/runtime enforcement will be specified during subsequent ADR authoring.
+
+### 5.1 Canonical Payload & Envelope Types
+
+| Category | Concrete Payload Type(s) | Envelope Type Alias | Source Package(s) |
+| :--- | :--- | :--- | :--- |
+| **`raw_telemetry`** | `RawPayload = dict[str, Any]` | `RawTelemetryEnvelope = HarnessEnvelope[RawPayload]` | `ed-telemetry` |
+| **`hydrated_model`** | `HydratedDomainPayload = JournalEvent \| StatusTelemetry \| GameProcessEvent \| FileDeltaEvent \| TelemetryAuditEvent \| GameState` | `HydratedModelEnvelope = HarnessEnvelope[HydratedDomainPayload]` | `ed-models`, `ed-event-client`, `ed-state-client` |
+| **`rule_outcome`** | `Decision` | `RuleOutcomeEnvelope = HarnessEnvelope[Decision]` | `ed-rules` |
+| **`observability_metric`** | `MetricRecord` | `ObservabilityEnvelope = HarnessEnvelope[MetricRecord]` | `ed-monitor` (`ed-probes`) |
+
+Composite aliases:
+
+* `DomainEnvelope = RawTelemetryEnvelope | HydratedModelEnvelope | RuleOutcomeEnvelope`
+* `AnyHarnessEnvelope = DomainEnvelope | ObservabilityEnvelope`
+
+### 5.2 Downstream Output Gate Routing
+
+| Sink Adapter | Typed Port Signature | Static Gate (`mypy`) | Runtime Gate & Behavior |
+| :--- | :--- | :--- | :--- |
+| **`OtlpSinkAdapter`** | `DataSinkPort[MetricRecord]` | **Rejects** `DomainEnvelope` at type-check time | Verifies `isinstance(payload, MetricRecord)`; emits OTLP metrics/spans. (`ed-rules` `Decision`s only enter OTel if summarized into `MetricRecord` via `ed_monitor.DecisionObserverAdapter`.) |
+| **`JsonlSinkAdapter`** | `DataSinkPort[Any]` (accepts `AnyHarnessEnvelope`) | Accepts all 4 envelope types | Dispatches serializer by payload type (`dict`, Pydantic `.model_dump()`, or `dataclasses.asdict()`). |
+| **`ParquetSinkAdapter`** | `DataSinkPort[Any]` (accepts `AnyHarnessEnvelope`) | Accepts all 4 envelope types | Writes typed columnar batches per `(category, topic)` for offline analytics. |
+| **`SqliteSinkAdapter`** | `DataSinkPort[RawPayload \| HydratedDomainPayload \| Decision]` | **Rejects** `ObservabilityEnvelope` at type-check time | Persists domain/rule records for local indexing; blocks high-volume `MetricRecord` latency bloat. |
+| **`CompositeSinkAdapter`** | `DataSinkPort[Any]` (accepts `AnyHarnessEnvelope`) | Accepts all 4 envelope types | **Category-aware router:** forwards `ObservabilityEnvelope` → `[OtlpSinkAdapter, JsonlSinkAdapter]` and `DomainEnvelope` → `[JsonlSinkAdapter, SqliteSinkAdapter]`. |
+
+## 6. Invariants
 
 1. **`INV-PORT-TYPED-01` (Domain-Typed Boundary):** `DataSinkPort.write()` MUST accept structured `HarnessEnvelope[T]` objects, never pre-formatted JSON strings, so columnar (`ParquetSinkAdapter`) and relational (`SqliteSinkAdapter`) adapters can write typed columns directly.
 2. **`INV-PORT-ISOLATION-01` (Zero Format Leakage):** Core workflows, ad-hoc calculations, and tests MUST NOT import `sqlite3`, `pyarrow`, `opentelemetry`, or file-path serialization logic directly; all I/O occurs behind `IngressPort`, `DataSinkPort`, or `BundleExportPort`.
