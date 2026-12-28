@@ -35,6 +35,7 @@ def format_event_line(
     fields: Mapping[str, Any],
     *,
     mode: OutputMode,
+    tag_style: str = "info",
 ) -> str:
     """Format an event record for RICH, PLAIN (logfmt), or JSON output."""
     if mode == OutputMode.JSON:
@@ -45,7 +46,7 @@ def format_event_line(
     kv_part = format_logfmt(fields)
     if kv_part:
         return (
-            f"[ts]{ts}[/ts] [info][{tag}][/info] "
+            f"[ts]{ts}[/ts] [{tag_style}][{tag}][/{tag_style}] "
             f"[label]{event_name}[/label] [muted]{kv_part}[/muted]"
         )
-    return f"[ts]{ts}[/ts] [info][{tag}][/info] [label]{event_name}[/label]"
+    return f"[ts]{ts}[/ts] [{tag_style}][{tag}][/{tag_style}] [label]{event_name}[/label]"

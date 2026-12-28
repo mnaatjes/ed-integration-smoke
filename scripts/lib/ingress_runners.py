@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+from scripts.lib.harness_events import HarnessLoggingHandler, emit_harness_event
 
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
@@ -122,6 +125,7 @@ async def _run_single_ingress(
     err_console: Any,
 ) -> int:
     count = 0
+    emit_harness_event("ingress_started", source=f"ingress.{key}", ingress=key)
     try:
         async for envelope in adapter.stream():
             sink.write(envelope)
@@ -130,7 +134,20 @@ async def _run_single_ingress(
         raise
     except Exception as exc:  # noqa: BLE001
         err_console.print(status_badge("warn", f"Ingress '{key}' stopped: {exc}"))
+        emit_harness_event(
+            "ingress_error",
+            level="err",
+            source=f"ingress.{key}",
+            ingress=key,
+            error=str(exc),
+        )
     finally:
+        emit_harness_event(
+            "ingress_stopped",
+            source=f"ingress.{key}",
+            ingress=key,
+            envelopes=count,
+        )
         close = getattr(adapter, "close", None)
         if callable(close):
             await close()
@@ -147,6 +164,9 @@ async def run_multi_ingress(
 ) -> int:
     """Run all enabled live ingress adapters concurrently with fault isolation."""
     err_console = create_console(stderr=True)
+    ed_harness_logger = logging.getLogger("ed_harness")
+    handler = HarnessLoggingHandler()
+    ed_harness_logger.addHandler(handler)
     factory = adapter_factory or (
         lambda key: _build_ingress_adapter(key, base_url=base_url, api_key=api_key)
     )
@@ -162,6 +182,7 @@ async def run_multi_ingress(
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
     finally:
+        ed_harness_logger.removeHandler(handler)
         sink.flush()
         sink.close()
 
