@@ -8,6 +8,7 @@ services:
       - "4318:4318"
     volumes:
       - ./otel-collector.yaml:/otel-lgtm/otelcol-config.yaml:ro
+      - ./grafana/ed-harness.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/ed-harness.yaml:ro
       - ./grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/ed-harness:ro
       - ./volumes/data:/data
     environment:
