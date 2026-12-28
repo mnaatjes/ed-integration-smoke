@@ -575,12 +575,14 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     p_tail.add_argument(
         "--view",
         choices=[v.value for v in TailView],
-        default=TailView.EVENTS.value,
-        help="Observer view to stream (default: events)",
+        default=TailView.SINK.value,
+        help="Observer view to stream (default: sink; events/models/state deprecated)",
     )
     p_tail.add_argument("--url", default=None, help="Override ed-telemetry URL")
     p_tail.add_argument("--topic", default=None, help="Optional SSE topic filter")
     p_tail.add_argument("--event", default=None, help="Filter by event/model name")
+    p_tail.add_argument("--category", default=None, help="Filter sink by envelope category")
+    p_tail.add_argument("--source", default=None, help="Filter sink by ingress source")
     p_tail.add_argument(
         "--file", type=Path, default=None, help="Explicit JSONL file for --view sink"
     )
@@ -741,6 +743,8 @@ def _dispatch(
             api_key=cfg.api_key,
             topic=args.topic,
             event_filter=args.event,
+            category=args.category,
+            source=args.source,
             file_path=args.file,
             out_dir=cfg.out_dir,
             include_historical=bool(args.include_historical),

@@ -126,3 +126,43 @@ def test_tail_raw_events_and_models_hydration_audit(
     assert "star_system=Sol" in mod_out
     assert "tag=WARN" in mod_out
     assert "HydrationError:UnknownEvent" in mod_out
+
+
+def test_tail_sink_filters_by_category_and_source_and_warns_deprecated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sink = tmp_path / "session_20260101_000001.jsonl"
+    sink.write_text(
+        '{"category": "raw_telemetry", "source": "ed-telemetry", "topic": "FSDJump"}\n'
+        '{"category": "hydrated_model", "source": "ed-event-client", "topic": "Location"}\n',
+        encoding="utf-8",
+    )
+
+    cfg = TailConfig(
+        view=TailView.SINK,
+        file_path=sink,
+        category="hydrated_model",
+        source="ed-event-client",
+        limit=1,
+        mode=OutputMode.JSON,
+    )
+    assert run_tail(cfg, create_console(no_color=True)) == 0
+    out = capsys.readouterr().out.strip()
+    assert json.loads(out)["topic"] == "Location"
+
+    async def _empty_sse(_url: str, *, api_key: str | None = None) -> Any:
+        if False:
+            yield {}
+
+    monkeypatch.setattr(
+        "ed_harness.adapters.driving.ed_telemetry_ingress.stream_telemetry_sse",
+        _empty_sse,
+    )
+    monkeypatch.setattr("scripts.lib.tailers._probe_telemetry", lambda _u, _k: "Connected")
+    assert (
+        run_tail(TailConfig(view=TailView.EVENTS, mode=OutputMode.PLAIN), create_console()) == 0
+    )
+    warn_out = capsys.readouterr().out
+    assert "--view events is deprecated" in warn_out
