@@ -565,9 +565,11 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     p_tail = sub.add_parser(
         "tail",
         parents=[global_parent],
-        help="Tail live events, state, models, JSONL sink, or OTel logs",
+        help="Tail capture sink, harness sidecar, capture metrics, or OTel logs",
         epilog=(
-            "Examples:\n  session.py tail --view events\n"
+            "Examples:\n  session.py tail --view sink\n"
+            "  session.py tail --view harness\n"
+            "  session.py tail --view metrics\n"
             "  session.py tail --view sink --limit 20 --plain"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -576,7 +578,10 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         "--view",
         choices=[v.value for v in TailView],
         default=TailView.SINK.value,
-        help="Observer view to stream (default: sink; events/models/state deprecated)",
+        help=(
+            "Observer view to stream (default: sink; sink|harness|metrics|otel; "
+            "events/models/state deprecated)"
+        ),
     )
     p_tail.add_argument("--url", default=None, help="Override ed-telemetry URL")
     p_tail.add_argument("--topic", default=None, help="Optional SSE topic filter")

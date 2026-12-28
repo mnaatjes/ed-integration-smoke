@@ -63,6 +63,8 @@ class TailView(StrEnum):
     MODELS = "models"
     SINK = "sink"
     OTEL = "otel"
+    HARNESS = "harness"
+    METRICS = "metrics"
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,8 @@ class TailConfig:
     source: str | None = None
     file_path: Path | None = None
     out_dir: Path = Path(".local/captures")
+    harness_log_path: Path = Path(".local/logs/harness_events.jsonl")
+    prometheus_url: str = "http://localhost:9090"
     container_name: str = "ed-harness-otel-lgtm"
     include_historical: bool = False
     limit: int | None = None
@@ -112,14 +116,98 @@ def _emit_line(
     fields: dict[str, Any],
     *,
     mode: OutputMode,
+    tag_style: str = "info",
 ) -> None:
     if mode == OutputMode.QUIET:
         return
-    rendered = format_event_line(ts, tag, event_name, fields, mode=mode)
+    rendered = format_event_line(
+        ts, tag, event_name, fields, mode=mode, tag_style=tag_style
+    )
     if mode in (OutputMode.JSON, OutputMode.PLAIN):
         console.print(rendered, markup=False, highlight=False)
     else:
         console.print(rendered)
+
+
+_CATEGORY_STYLES: dict[str, tuple[str, str]] = {
+    "raw_telemetry": ("RAW", "info"),
+    "hydrated_model": ("MODEL", "ok"),
+    "rule_outcome": ("RULE", "warn"),
+    "observability_metric": ("METRIC", "muted"),
+}
+
+
+def _resolve_sink_tag(payload: dict[str, Any], *, parse_error: bool) -> tuple[str, str]:
+    """Map a HarnessEnvelope dict to (TAG, rich_style_token)."""
+    if parse_error or "error" in payload:
+        return ("ERR", "err")
+    category = str(payload.get("category") or "")
+    source = str(payload.get("source") or "")
+    topic = str(payload.get("topic") or "")
+    if category == "hydrated_model" and (source == "ed-state-client" or topic == "game_state"):
+        return ("STATE", "accent")
+    return _CATEGORY_STYLES.get(category, ("SINK", "info"))
+
+
+def _format_envelope_ts(payload: dict[str, Any]) -> str:
+    """Extract HH:MM:SS UTC from timestamp_ns or timestamp."""
+    ts_ns = payload.get("timestamp_ns")
+    if isinstance(ts_ns, (int, float)) and ts_ns > 0:
+        return datetime.fromtimestamp(ts_ns / 1_000_000_000, tz=UTC).strftime("%H:%M:%S")
+    ts = str(payload.get("timestamp") or datetime.now(UTC).strftime("%H:%M:%S"))
+    if "T" in ts:
+        return ts.split("T", 1)[1][:8]
+    return ts[:8]
+
+
+def _extract_sink_event_and_fields(
+    payload: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    """Surface the real event name and flatten envelope payload into key=value fields."""
+    category = str(payload.get("category") or "")
+    source = str(payload.get("source") or "")
+    topic = str(payload.get("topic") or "Record")
+    inner = payload.get("payload")
+    fields: dict[str, Any] = {}
+    if source:
+        fields["source"] = source
+
+    if not isinstance(inner, dict):
+        if inner is not None:
+            fields["payload"] = inner
+            return (topic, fields)
+        event_name = str(payload.get("event") or topic)
+        for k, v in payload.items():
+            if k not in ("timestamp", "timestamp_ns", "event", "category", "source", "topic"):
+                fields[k] = v
+        return (event_name, fields)
+
+    # Unwrap ed-telemetry's nested {"payload": "{...json...}", "topic": "..."}
+    raw_nested = inner.get("payload")
+    if category == "raw_telemetry" and isinstance(raw_nested, str):
+        try:
+            decoded = json.loads(raw_nested)
+        except json.JSONDecodeError:
+            decoded = None
+        if isinstance(decoded, dict):
+            event_name = str(decoded.get("event") or topic)
+            for k, v in decoded.items():
+                if k not in ("timestamp", "event"):
+                    fields[k] = v
+            return (event_name, fields)
+
+    if category == "observability_metric":
+        event_name = str(inner.get("name") or inner.get("kind") or topic)
+        for k in ("kind", "value", "labels"):
+            if k in inner and inner[k] is not None:
+                fields[k] = inner[k]
+        return (event_name, fields)
+
+    event_name = str(inner.get("event") or topic)
+    for k, v in inner.items():
+        if k not in ("timestamp", "event"):
+            fields[k] = v
+    return (event_name, fields)
 
 
 def _tail_sink(cfg: TailConfig, console: Console) -> int:
@@ -144,22 +232,39 @@ def _tail_sink(cfg: TailConfig, console: Console) -> int:
             raw = line.strip()
             if not raw:
                 continue
+            parse_error = False
             try:
                 payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    payload = {"raw": raw}
+                    parse_error = True
             except json.JSONDecodeError:
                 payload = {"raw": raw}
-            ts = str(payload.get("timestamp", datetime.now(UTC).strftime("%H:%M:%S")))
-            if "T" in ts:
-                ts = ts.split("T", 1)[1][:8]
-            event_name = str(payload.get("event") or payload.get("topic") or "Record")
+                parse_error = True
+
             if cfg.category and str(payload.get("category") or "") != cfg.category:
                 continue
             if cfg.source and str(payload.get("source") or "") != cfg.source:
                 continue
+
+            event_name, fields = _extract_sink_event_and_fields(payload)
             if cfg.event_filter and event_name != cfg.event_filter:
                 continue
-            fields = {k: v for k, v in payload.items() if k not in ("timestamp", "event")}
-            _emit_line(console, ts, "SINK", event_name, fields, mode=cfg.mode)
+
+            if cfg.mode == OutputMode.JSON:
+                console.print(raw, markup=False, highlight=False)
+            else:
+                ts = _format_envelope_ts(payload)
+                tag, tag_style = _resolve_sink_tag(payload, parse_error=parse_error)
+                _emit_line(
+                    console,
+                    ts,
+                    tag,
+                    event_name,
+                    fields,
+                    mode=cfg.mode,
+                    tag_style=tag_style,
+                )
             count += 1
             if cfg.limit is not None and count >= cfg.limit:
                 break
@@ -317,10 +422,150 @@ def _tail_state(cfg: TailConfig, console: Console) -> int:
     return asyncio.run(_run())
 
 
+def _tail_harness(cfg: TailConfig, console: Console) -> int:
+    target = cfg.harness_log_path
+    _print_waiting(
+        console,
+        f"Tailing {target} | Waiting for harness events... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
+    while not target.exists():
+        if cfg.limit == 0:
+            return 0
+        time.sleep(0.2)
+
+    count = 0
+    with target.open("r", encoding="utf-8") as fh:
+        while True:
+            line = fh.readline()
+            if not line:
+                if cfg.limit is not None and count >= cfg.limit:
+                    break
+                time.sleep(0.2)
+                continue
+            raw = line.strip()
+            if not raw:
+                continue
+            if cfg.mode == OutputMode.JSON:
+                console.print(raw, markup=False, highlight=False)
+            else:
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    payload = {"event": "parse_error", "level": "err", "raw": raw}
+                ts = _format_envelope_ts(payload)
+                level = str(payload.get("level") or "info")
+                tag, tag_style = (
+                    ("ERR", "err") if level in ("err", "error", "warn") else ("HARNESS", "info")
+                )
+                event_name = str(payload.get("event") or "harness_event")
+                fields = {
+                    k: v
+                    for k, v in payload.items()
+                    if k not in ("timestamp", "event", "level")
+                }
+                _emit_line(
+                    console,
+                    ts,
+                    tag,
+                    event_name,
+                    fields,
+                    mode=cfg.mode,
+                    tag_style=tag_style,
+                )
+            count += 1
+            if cfg.limit is not None and count >= cfg.limit:
+                break
+    return 0
+
+
+def _query_prometheus_scalar(base_url: str, metric: str) -> float | None:
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    url = f"{base_url.rstrip('/')}/api/v1/query?{urllib.parse.urlencode({'query': metric})}"
+    try:
+        with urllib.request.urlopen(url, timeout=2.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        return None
+    results = data.get("data", {}).get("result", [])
+    if not results:
+        return 0.0
+    total = 0.0
+    for item in results:
+        val = item.get("value")
+        if isinstance(val, list) and len(val) == 2:
+            try:
+                total += float(val[1])
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
+def _tail_metrics(cfg: TailConfig, console: Console) -> int:
+    _print_waiting(
+        console,
+        f"Polling {cfg.prometheus_url} for ed-harness capture metrics... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
+    metrics = (
+        "ed_harness_capture_envelopes_total",
+        "ed_harness_capture_errors_total",
+        "ed_harness_capture_latency_ms_sum",
+    )
+    prev: dict[str, float] = {}
+    count = 0
+    while True:
+        values: dict[str, float] = {}
+        unreachable = False
+        for name in metrics:
+            val = _query_prometheus_scalar(cfg.prometheus_url, name)
+            if val is None:
+                unreachable = True
+                break
+            values[name] = val
+
+        ts = datetime.now(UTC).strftime("%H:%M:%S")
+        if unreachable:
+            if cfg.mode not in (OutputMode.JSON, OutputMode.QUIET):
+                msg = f"Prometheus unreachable at {cfg.prometheus_url}; is otel-lgtm running?"
+                console.print(
+                    f"[WARN] {msg}" if cfg.mode == OutputMode.PLAIN else status_badge("warn", msg)
+                )
+        else:
+            envelopes = values["ed_harness_capture_envelopes_total"]
+            errors = values["ed_harness_capture_errors_total"]
+            latency_sum = values["ed_harness_capture_latency_ms_sum"]
+            delta_env = envelopes - prev.get("envelopes", envelopes)
+            prev["envelopes"] = envelopes
+            fields: dict[str, Any] = {
+                "envelopes": int(envelopes),
+                "delta": int(delta_env),
+                "errors": int(errors),
+                "latency_sum_ms": round(latency_sum, 2),
+            }
+            _emit_line(
+                console,
+                ts,
+                "METRIC",
+                "ed_harness_capture",
+                fields,
+                mode=cfg.mode,
+                tag_style="muted",
+            )
+        count += 1
+        if cfg.limit is not None and count >= cfg.limit:
+            break
+        time.sleep(2.0)
+    return 0
+
+
 _DEPRECATED_VIEWS: dict[TailView, str] = {
     TailView.EVENTS: "raw_telemetry",
     TailView.MODELS: "hydrated_model",
-    TailView.STATE: "state_projection",
+    TailView.STATE: "hydrated_model --source ed-state-client",
 }
 
 
@@ -341,6 +586,10 @@ def run_tail(cfg: TailConfig, console: Console) -> int:
             return _tail_sink(cfg, console)
         if cfg.view == TailView.OTEL:
             return _tail_otel(cfg, console)
+        if cfg.view == TailView.HARNESS:
+            return _tail_harness(cfg, console)
+        if cfg.view == TailView.METRICS:
+            return _tail_metrics(cfg, console)
         if cfg.view == TailView.STATE:
             return _tail_state(cfg, console)
         if cfg.view == TailView.MODELS:
