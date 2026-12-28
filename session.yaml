@@ -12,3 +12,10 @@ capture:
   out_dir: ".local/captures"
   jsonl: true
   sqlite: true
+
+ingress:
+  telemetry: true
+  events: false
+  state: false
+  rules: false
+  monitor: false

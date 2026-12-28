@@ -1,0 +1,24 @@
+{
+  "title": "ED Harness — Telemetry & Models",
+  "uid": "ed-harness-telemetry-models",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "tags": ["ed-harness", "telemetry", "models", "state"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Raw Telemetry vs. Hydrated Models vs. State Projections",
+      "description": "Compares envelope counts across raw_telemetry (ed-telemetry), hydrated_model (ed-event-client), and state_projection (ed-state-client).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (category, topic) (ed_harness_capture_envelopes_total{category=~\"raw_telemetry|hydrated_model|state_projection\"})",
+          "legendFormat": "{{category}} / {{topic}}"
+        }
+      ]
+    }
+  ]
+}

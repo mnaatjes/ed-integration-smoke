@@ -1,0 +1,211 @@
+"""Multi-ingress live runner composition for ed-integration-smoke (ADR 0041, SDD-017)."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from ed_harness.adapters.driven.composite_sink import CompositeSinkAdapter  # noqa: E402
+from ed_harness.adapters.driven.jsonl_sink import JsonlSinkAdapter  # noqa: E402
+from ed_harness.adapters.driven.otlp_sink import OtlpSinkAdapter  # noqa: E402
+from ed_harness.adapters.driven.sqlite_sink import SqliteSinkAdapter  # noqa: E402
+from ed_harness.adapters.driving.ed_telemetry_ingress import (  # noqa: E402
+    EdTelemetryHttpIngressAdapter,
+    stream_telemetry_sse,
+)
+from ed_harness.core.ports.driven.sink_port import DataSinkPort  # noqa: E402
+
+from scripts.lib.ui import create_console, status_badge  # noqa: E402
+
+INGRESS_KEYS: tuple[str, ...] = ("telemetry", "events", "state", "rules", "monitor")
+
+
+def parse_ingress_arg(raw: str | None) -> tuple[str, ...]:
+    """Parse --ingress CLI override ('all' or comma-separated keys) into validated tuple."""
+    if raw is None or not raw.strip():
+        return ("telemetry",)
+    cleaned = raw.strip().lower()
+    if cleaned == "all":
+        return INGRESS_KEYS
+    selected: list[str] = []
+    for part in cleaned.split(","):
+        key = part.strip()
+        if not key:
+            continue
+        if key not in INGRESS_KEYS:
+            valid = ", ".join(INGRESS_KEYS)
+            raise ValueError(f"Unknown ingress '{key}'. Valid options: {valid}, or 'all'.")
+        if key not in selected:
+            selected.append(key)
+    if not selected:
+        raise ValueError("At least one ingress must be selected.")
+    return tuple(selected)
+
+
+def _build_ingress_adapter(key: str, *, base_url: str, api_key: str | None) -> Any:
+    if key == "telemetry":
+        return EdTelemetryHttpIngressAdapter(
+            lambda: stream_telemetry_sse(base_url, api_key=api_key)
+        )
+    if key == "events":
+        from ed_event_client import StreamConfig, create_event_client
+        from ed_harness.adapters.driving.event_client_ingress import EdEventClientIngressAdapter
+        from ed_models import JournalEvent
+
+        async def _event_stream() -> Any:
+            queue: asyncio.Queue[Any] = asyncio.Queue()
+            cfg = StreamConfig(base_url=base_url, endpoint="/api/v1/stream", api_key=api_key)
+            client = create_event_client(config=cfg)
+
+            @client.on(JournalEvent)
+            async def _on_event(ev: JournalEvent) -> None:
+                await queue.put(ev)
+
+            async with client:
+                while True:
+                    yield await queue.get()
+
+        return EdEventClientIngressAdapter(_event_stream)
+    if key == "state":
+        from ed_harness.adapters.driving.ed_state_client_ingress import (
+            EdStateClientIngressAdapter,
+        )
+        from ed_state_client import create_state_client
+        from ed_transport import create_async_transport_client
+
+        async def _state_stream() -> Any:
+            transport = create_async_transport_client(base_url=base_url, api_key=api_key)
+            async with transport:
+                client = create_state_client(transport)
+                while True:
+                    yield await client.get_state()
+                    await asyncio.sleep(5.0)
+
+        return EdStateClientIngressAdapter(_state_stream)
+    if key == "rules":
+        from ed_harness.adapters.driving.ed_rules_ingress import EdRulesIngressAdapter
+
+        async def _empty_rules() -> Any:
+            if False:
+                yield None
+            await asyncio.Future()
+
+        return EdRulesIngressAdapter(_empty_rules)
+    if key == "monitor":
+        from ed_harness.adapters.driving.monitor_bus_ingress import MonitorBusIngressAdapter
+
+        async def _empty_monitor() -> Any:
+            if False:
+                yield None
+            await asyncio.Future()
+
+        return MonitorBusIngressAdapter(_empty_monitor)
+    raise ValueError(f"Unsupported ingress key: {key}")
+
+
+async def _run_single_ingress(
+    key: str,
+    adapter: Any,
+    sink: CompositeSinkAdapter,
+    *,
+    err_console: Any,
+) -> int:
+    count = 0
+    try:
+        async for envelope in adapter.stream():
+            sink.write(envelope)
+            count += 1
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        err_console.print(status_badge("warn", f"Ingress '{key}' stopped: {exc}"))
+    finally:
+        close = getattr(adapter, "close", None)
+        if callable(close):
+            await close()
+    return count
+
+
+async def run_multi_ingress(
+    *,
+    ingresses: Sequence[str],
+    base_url: str,
+    api_key: str | None,
+    sink: CompositeSinkAdapter,
+    adapter_factory: Any = None,
+) -> int:
+    """Run all enabled live ingress adapters concurrently with fault isolation."""
+    err_console = create_console(stderr=True)
+    factory = adapter_factory or (
+        lambda key: _build_ingress_adapter(key, base_url=base_url, api_key=api_key)
+    )
+    tasks = [
+        asyncio.create_task(_run_single_ingress(key, factory(key), sink, err_console=err_console))
+        for key in ingresses
+    ]
+    try:
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+    except asyncio.CancelledError:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    finally:
+        sink.flush()
+        sink.close()
+
+    total = 0
+    for res in results:
+        if isinstance(res, int):
+            total += res
+    return total
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ingress_runners")
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--api-key", default=None)
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--sqlite", type=Path, default=None)
+    parser.add_argument("--otlp", default=None)
+    parser.add_argument("--ingress", default="telemetry")
+    args = parser.parse_args(argv)
+
+    ingresses = parse_ingress_arg(args.ingress)
+    domain_sinks: list[DataSinkPort[Any]] = []
+    obs_sinks: list[DataSinkPort[Any]] = []
+    if args.out is not None:
+        j_sink = JsonlSinkAdapter(args.out)
+        domain_sinks.append(j_sink)
+        obs_sinks.append(j_sink)
+    if args.sqlite is not None:
+        domain_sinks.append(SqliteSinkAdapter(args.sqlite))
+    if args.otlp is not None:
+        obs_sinks.append(OtlpSinkAdapter(endpoint=args.otlp))
+
+    sink = CompositeSinkAdapter(domain_sinks=domain_sinks, observability_sinks=obs_sinks)
+    try:
+        count = asyncio.run(
+            run_multi_ingress(
+                ingresses=ingresses,
+                base_url=args.url,
+                api_key=args.api_key,
+                sink=sink,
+            )
+        )
+    except KeyboardInterrupt:
+        return 0
+    print(f"processed={count}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

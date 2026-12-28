@@ -39,6 +39,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from scripts.lib.ingress_runners import INGRESS_KEYS, parse_ingress_arg  # noqa: E402
 from scripts.lib.tailers import TailConfig, TailView, run_tail  # noqa: E402
 from scripts.lib.ui import (  # noqa: E402
     OutputMode,
@@ -82,6 +83,7 @@ class SessionConfig:
     out_dir: Path = Path(".local/captures")
     jsonl_enabled: bool = True
     sqlite_enabled: bool = True
+    enabled_ingresses: tuple[str, ...] = ("telemetry",)
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,7 @@ class SessionStatus:
     grafana_url: str
     remote_grafana_url: str | None = None
     bytes_written: int = 0
+    ingresses: tuple[str, ...] = ("telemetry",)
 
 
 class SessionPresenter:
@@ -132,6 +135,7 @@ class SessionPresenter:
         ]
         if status.mode == "live":
             rows.append(("Telemetry", status.telemetry_url))
+            rows.append(("Ingresses", ", ".join(status.ingresses)))
         if status.jsonl_path is not None:
             rows.append(("JSONL Sink", f"{status.jsonl_path} ({status.bytes_written} bytes)"))
         if status.sqlite_path is not None:
@@ -168,15 +172,21 @@ def load_session_config(
     cli_otel: bool | None = None,
     cli_sqlite: bool | None = None,
     cli_out_dir: Path | None = None,
+    cli_ingress: str | None = None,
 ) -> SessionConfig:
     """Resolve SessionConfig using CLI > Env > YAML > Defaults."""
     yaml_data = _load_yaml_dict(default_path)
     local_data = _load_yaml_dict(local_path)
     explicit_data = _load_yaml_dict(config_path) if config_path is not None else {}
 
-    merged: dict[str, dict[str, Any]] = {"telemetry": {}, "otel": {}, "capture": {}}
+    merged: dict[str, dict[str, Any]] = {
+        "telemetry": {},
+        "otel": {},
+        "capture": {},
+        "ingress": {"telemetry": True},
+    }
     for layer in (yaml_data, local_data, explicit_data):
-        for section in ("telemetry", "otel", "capture"):
+        for section in ("telemetry", "otel", "capture", "ingress"):
             sec_val = layer.get(section)
             if isinstance(sec_val, dict):
                 merged[section].update(sec_val)
@@ -195,6 +205,11 @@ def load_session_config(
         cli_sqlite if cli_sqlite is not None else bool(merged["capture"].get("sqlite", True))
     )
     out_dir = cli_out_dir or Path(str(merged["capture"].get("out_dir", ".local/captures")))
+    if cli_ingress is not None:
+        enabled_ingresses = parse_ingress_arg(cli_ingress)
+    else:
+        enabled = tuple(k for k in INGRESS_KEYS if bool(merged["ingress"].get(k, False)))
+        enabled_ingresses = enabled or ("telemetry",)
 
     return SessionConfig(
         telemetry_url=str(url),
@@ -208,6 +223,7 @@ def load_session_config(
         out_dir=out_dir,
         jsonl_enabled=bool(merged["capture"].get("jsonl", True)),
         sqlite_enabled=sqlite_enabled,
+        enabled_ingresses=enabled_ingresses,
     )
 
 
@@ -332,8 +348,26 @@ def build_capture_cmd(
     jsonl_path: Path | None,
     sqlite_path: Path | None,
 ) -> list[str]:
-    """Build the ed-harness capture CLI command."""
-    cmd = [sys.executable, "-m", "ed_harness.bootstrap.cli", "capture", "--url", cfg.telemetry_url]
+    """Build the capture CLI command (ed-harness CLI or multi-ingress runner)."""
+    if cfg.enabled_ingresses != ("telemetry",):
+        cmd = [
+            sys.executable,
+            "-m",
+            "scripts.lib.ingress_runners",
+            "--url",
+            cfg.telemetry_url,
+            "--ingress",
+            ",".join(cfg.enabled_ingresses),
+        ]
+    else:
+        cmd = [
+            sys.executable,
+            "-m",
+            "ed_harness.bootstrap.cli",
+            "capture",
+            "--url",
+            cfg.telemetry_url,
+        ]
     if cfg.api_key:
         cmd.extend(["--api-key", cfg.api_key])
     if jsonl_path is not None:
@@ -394,6 +428,7 @@ def _run_managed_subprocess(
                     otel_enabled=cfg.otel_enabled,
                     grafana_url=grafana_url,
                     remote_grafana_url=remote_grafana_url,
+                    ingresses=cfg.enabled_ingresses,
                 )
             ),
             console=presenter.console,
@@ -414,6 +449,7 @@ def _run_managed_subprocess(
                             grafana_url=grafana_url,
                             remote_grafana_url=remote_grafana_url,
                             bytes_written=size,
+                            ingresses=cfg.enabled_ingresses,
                         )
                     )
                 )
@@ -481,6 +517,11 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     p_live.add_argument("--no-otel", action="store_true", help="Disable Docker OTel/Grafana")
     p_live.add_argument("--no-sqlite", action="store_true", help="Disable SQLite sink")
     p_live.add_argument("--out", type=Path, default=None, help="Explicit JSONL output path")
+    p_live.add_argument(
+        "--ingress",
+        default=None,
+        help="Comma-separated ingresses or 'all' (telemetry,events,state,rules,monitor)",
+    )
 
     p_replay = sub.add_parser(
         "replay",
@@ -495,6 +536,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
     p_replay.add_argument("file", type=Path, help="Path to .jsonl or .jsonl.gz corpus")
     p_replay.add_argument("--otel", action="store_true", help="Enable OTLP emission during replay")
     p_replay.add_argument("--max-events", type=int, default=None, help="Optional event cap")
+    p_replay.add_argument("--ingress", default=None, help="Optional source/ingress filter")
 
     p_export = sub.add_parser(
         "export",
@@ -584,7 +626,7 @@ def _write_error_log(exc: Exception) -> Path:
 
 def _collect_status_snapshot(cfg: SessionConfig) -> dict[str, Any]:
     pgrep = subprocess.run(
-        ["pgrep", "-f", r"ed_harness\.bootstrap\.cli|ed-harness"],
+        ["pgrep", "-f", r"ed_harness\.bootstrap\.cli|scripts\.lib\.ingress_runners|ed-harness"],
         capture_output=True,
         text=True,
         check=False,
@@ -715,6 +757,7 @@ def _dispatch(
             cli_api_key=args.api_key,
             cli_otel=False if args.no_otel else None,
             cli_sqlite=False if args.no_sqlite else None,
+            cli_ingress=args.ingress,
         )
         check_telemetry_health(cfg.telemetry_url, cfg.api_key)
         if cfg.otel_enabled:
