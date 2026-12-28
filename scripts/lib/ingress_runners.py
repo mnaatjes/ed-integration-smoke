@@ -75,39 +75,42 @@ def _build_ingress_adapter(key: str, *, base_url: str, api_key: str | None) -> A
 
         return EdEventClientIngressAdapter(_event_stream)
     if key == "state":
+        from ed_event_client import StreamConfig, create_event_client
         from ed_harness.adapters.driving.ed_state_client_ingress import (
             EdStateClientIngressAdapter,
         )
+        from ed_models import JournalEvent
         from ed_state_client import create_state_client
-        from ed_transport import create_async_transport_client
 
         async def _state_stream() -> Any:
-            transport = create_async_transport_client(base_url=base_url, api_key=api_key)
-            async with transport:
-                client = create_state_client(transport)
+            queue: asyncio.Queue[Any] = asyncio.Queue()
+            state_client = create_state_client()
+            cfg = StreamConfig(
+                base_url=base_url,
+                endpoint="/api/v1/stream",
+                filter_historical=False,
+                api_key=api_key,
+            )
+            event_client = create_event_client(config=cfg)
+
+            @event_client.on(JournalEvent)
+            async def _on_event(ev: JournalEvent) -> None:
+                state_client.apply(ev)
+                await queue.put(state_client.state)
+
+            async with event_client:
                 while True:
-                    yield await client.get_state()
-                    await asyncio.sleep(5.0)
+                    yield await queue.get()
 
         return EdStateClientIngressAdapter(_state_stream)
     if key == "rules":
         from ed_harness.adapters.driving.ed_rules_ingress import EdRulesIngressAdapter
 
-        async def _empty_rules() -> Any:
-            if False:
-                yield None
-            await asyncio.Future()
-
-        return EdRulesIngressAdapter(_empty_rules)
+        return EdRulesIngressAdapter()
     if key == "monitor":
         from ed_harness.adapters.driving.monitor_bus_ingress import MonitorBusIngressAdapter
 
-        async def _empty_monitor() -> Any:
-            if False:
-                yield None
-            await asyncio.Future()
-
-        return MonitorBusIngressAdapter(_empty_monitor)
+        return MonitorBusIngressAdapter()
     raise ValueError(f"Unsupported ingress key: {key}")
 
 

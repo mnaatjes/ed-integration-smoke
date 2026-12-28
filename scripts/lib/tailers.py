@@ -184,14 +184,28 @@ async def _tail_sse(cfg: TailConfig, console: Console) -> int:
 
 
 def _tail_state(cfg: TailConfig, console: Console) -> int:
+    from ed_event_client import StreamConfig, create_event_client
+    from ed_models import JournalEvent
     from ed_state_client import create_state_client
-    from ed_transport import create_async_transport_client
 
     async def _run() -> int:
-        transport = create_async_transport_client(base_url=cfg.base_url, api_key=cfg.api_key)
-        async with transport:
-            client = create_state_client(transport)
-            state = await client.get_state()
+        count = 0
+        state_client = create_state_client()
+        stream_cfg = StreamConfig(
+            base_url=cfg.base_url,
+            endpoint="/api/v1/stream",
+            filter_historical=not cfg.include_historical,
+            api_key=cfg.api_key,
+        )
+        event_client = create_event_client(config=stream_cfg)
+
+        @event_client.on(JournalEvent)
+        async def _on_event(ev: JournalEvent) -> None:
+            nonlocal count
+            if cfg.limit is not None and count >= cfg.limit:
+                return
+            state_client.apply(ev)
+            state = state_client.state
             ts = datetime.now(UTC).strftime("%H:%M:%S")
             fields = (
                 state.model_dump(exclude_none=True)
@@ -199,6 +213,11 @@ def _tail_state(cfg: TailConfig, console: Console) -> int:
                 else {"state": str(state)}
             )
             _emit_line(console, ts, "STATE", "GameState", fields, mode=cfg.mode)
+            count += 1
+
+        async with event_client:
+            while cfg.limit is None or count < cfg.limit:
+                await asyncio.sleep(0.2)
         return 0
 
     return asyncio.run(_run())
