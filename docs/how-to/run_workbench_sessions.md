@@ -36,20 +36,18 @@ In a second terminal while `live` is running, tail the exact `HarnessEnvelope` r
 # Tail all captured envelopes from the latest .local/captures/session_*.jsonl
 .venv/bin/python scripts/session.py tail --view sink
 
-# Filter by ed-harness DataCategory or ingress source
+# Filter by envelope category
 .venv/bin/python scripts/session.py tail --view sink --category raw_telemetry
 .venv/bin/python scripts/session.py tail --view sink --category hydrated_model
-.venv/bin/python scripts/session.py tail --view sink --category hydrated_model --source ed-state-client
-.venv/bin/python scripts/session.py tail --view sink --category rule_outcome
+.venv/bin/python scripts/session.py tail --view sink --category state_projection
+.venv/bin/python scripts/session.py tail --view sink --category rule_decision
 .venv/bin/python scripts/session.py tail --view sink --category observability_metric
 
-# Tail harness sidecar logs, live Prometheus capture metrics, or OTel container logs
-.venv/bin/python scripts/session.py tail --view harness
-.venv/bin/python scripts/session.py tail --view metrics
+# Tail OTel container logs
 .venv/bin/python scripts/session.py tail --view otel
 ```
 
-* **Output:** Prints `[INFO] Tailing <file> | Waiting for new records... (Ctrl+C to stop)`, followed by semantic category/error tags (`[RAW]`, `[MODEL]`, `[STATE]`, `[RULE]`, `[METRIC]`, `[ERR]`) with flattened `key=value` fields (`HH:MM:SS [RAW] FSDJump source=ed-telemetry ...`), `logfmt` with `--plain` (`tag=RAW ts=...`), or unmodified JSON envelopes with `--json`.
+* **Output:** Prints `[INFO] Tailing <file> | Waiting for new records... (Ctrl+C to stop)`, followed by one line per captured envelope (`HH:MM:SS [SINK] <Topic> category=... source=... payload=...`), or JSON/logfmt with `--json` / `--plain`.
 * **Deprecated views:** `--view events`, `--view models`, and `--view state` are deprecated (they open a separate connection to `ed-telemetry` instead of reading `ed-harness` output) and emit a `[WARN]` directing you to `--view sink --category <...>`.
 
 ---
