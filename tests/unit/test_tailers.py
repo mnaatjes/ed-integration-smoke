@@ -45,3 +45,36 @@ def test_run_tail_sink_json_and_plain(tmp_path: Path, capsys: pytest.CaptureFixt
     out_plain = capsys.readouterr().out.strip()
     assert "event=FSDJump" in out_plain
     assert "StarSystem=Sol" in out_plain
+
+
+def test_extract_fields_handles_dataclass_and_plain_object() -> None:
+    from dataclasses import dataclass
+
+    from scripts.lib.tailers import _extract_fields
+
+    @dataclass
+    class _SampleDC:
+        star_system: str
+        body: str | None = None
+
+    class _PlainObj:
+        def __init__(self) -> None:
+            self.event = "FSDJump"
+            self.empty = None
+            self._private = "skip"
+
+    assert _extract_fields(_SampleDC(star_system="Sol")) == {"star_system": "Sol"}
+    assert _extract_fields(_PlainObj()) == {"event": "FSDJump"}
+
+
+def test_run_tail_sink_plain_prints_waiting_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sink = tmp_path / "session_20260101_000001.jsonl"
+    sink.write_text('{"event": "Scan"}\n', encoding="utf-8")
+
+    cfg = TailConfig(view=TailView.SINK, file_path=sink, limit=1, mode=OutputMode.PLAIN)
+    assert run_tail(cfg, create_console(no_color=True)) == 0
+    out = capsys.readouterr().out
+    assert "[INFO] Tailing" in out
+    assert "Waiting for new records" in out
