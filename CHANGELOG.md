@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Defaulted `scripts/session.py live` and `session.yaml` to `--ingress all` (`telemetry,events,state,rules,monitor`) (PR #66).
+
+### Fixed
+- Fixed `state` (`create_state_client()` + `ed_event_client` `apply()`), `rules` (`EdRulesIngressAdapter()`), and `monitor` (`MonitorBusIngressAdapter()`) wiring in `scripts/lib/ingress_runners.py` and `scripts/lib/tailers.py` (PR #67).
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
