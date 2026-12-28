@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -78,3 +79,50 @@ def test_run_tail_sink_plain_prints_waiting_status(
     out = capsys.readouterr().out
     assert "[INFO] Tailing" in out
     assert "Waiting for new records" in out
+
+
+def test_tail_raw_events_and_models_hydration_audit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from dataclasses import dataclass
+
+    @dataclass
+    class _Hydrated:
+        star_system: str
+
+    async def _fake_sse(_url: str, *, api_key: str | None = None) -> Any:
+        yield {"event": "FSDJump", "StarSystem": "Sol"}
+        yield {"event": "UnknownEvent", "foo": "bar"}
+
+    def _fake_hydrate(raw: dict[str, Any]) -> Any:
+        if raw.get("event") == "FSDJump":
+            return _Hydrated(star_system=str(raw["StarSystem"]))
+        raise ValueError("unrecognized event")
+
+    monkeypatch.setattr(
+        "ed_harness.adapters.driving.ed_telemetry_ingress.stream_telemetry_sse",
+        _fake_sse,
+    )
+    monkeypatch.setattr("ed_client_core.hydrate_frame", _fake_hydrate)
+    monkeypatch.setattr("scripts.lib.tailers._probe_telemetry", lambda _u, _k: "Connected")
+
+    rc_ev = run_tail(
+        TailConfig(view=TailView.EVENTS, limit=2, mode=OutputMode.PLAIN),
+        create_console(no_color=True),
+    )
+    assert rc_ev == 0
+    ev_out = capsys.readouterr().out
+    assert "event=FSDJump" in ev_out
+    assert "event=UnknownEvent" in ev_out
+
+    rc_mod = run_tail(
+        TailConfig(view=TailView.MODELS, limit=2, mode=OutputMode.PLAIN),
+        create_console(no_color=True),
+    )
+    assert rc_mod == 0
+    mod_out = capsys.readouterr().out
+    assert "tag=MODEL" in mod_out
+    assert "star_system=Sol" in mod_out
+    assert "tag=WARN" in mod_out
+    assert "HydrationError:UnknownEvent" in mod_out
