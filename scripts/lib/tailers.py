@@ -196,43 +196,75 @@ def _tail_otel(cfg: TailConfig, console: Console) -> int:
     return 0
 
 
-async def _tail_sse(cfg: TailConfig, console: Console) -> int:
-    from ed_event_client import StreamConfig, create_event_client
-    from ed_models import JournalEvent
+async def _tail_raw_events(cfg: TailConfig, console: Console) -> int:
+    from ed_harness.adapters.driving.ed_telemetry_ingress import stream_telemetry_sse
 
     conn_status = _probe_telemetry(cfg.base_url, cfg.api_key)
     _print_waiting(
         console,
-        f"{conn_status} | Waiting for {cfg.view.value} stream... (Ctrl+C to stop)",
+        f"{conn_status} | Waiting for raw events stream... (Ctrl+C to stop)",
         mode=cfg.mode,
     )
     count = 0
-    stream_cfg = StreamConfig(
-        base_url=cfg.base_url,
-        endpoint="/api/v1/stream",
-        topic=cfg.topic,
-        filter_historical=not cfg.include_historical,
-        api_key=cfg.api_key,
-    )
-    client = create_event_client(config=stream_cfg)
-
-    @client.on(JournalEvent)
-    async def _on_journal(event: JournalEvent) -> None:
-        nonlocal count
+    async for raw in stream_telemetry_sse(cfg.base_url, api_key=cfg.api_key):
         if cfg.limit is not None and count >= cfg.limit:
-            return
-        name = type(event).__name__
+            break
+        topic = str(raw.get("topic") or "")
+        if cfg.topic and topic != cfg.topic:
+            continue
+        name = str(raw.get("event") or topic or "RawFrame")
         if cfg.event_filter and name != cfg.event_filter:
-            return
-        ts = datetime.now(UTC).strftime("%H:%M:%S")
-        tag = "MODEL" if cfg.view == TailView.MODELS else "EVENT"
-        fields = _extract_fields(event)
-        _emit_line(console, ts, tag, name, fields, mode=cfg.mode)
+            continue
+        ts = str(raw.get("timestamp") or datetime.now(UTC).strftime("%H:%M:%S"))
+        if "T" in ts:
+            ts = ts.split("T", 1)[1][:8]
+        fields = {k: v for k, v in raw.items() if k not in ("timestamp", "event")}
+        _emit_line(console, ts, "EVENT", name, fields, mode=cfg.mode)
         count += 1
+    return 0
 
-    async with client:
-        while cfg.limit is None or count < cfg.limit:
-            await asyncio.sleep(0.2)
+
+async def _tail_models(cfg: TailConfig, console: Console) -> int:
+    from ed_client_core import hydrate_frame
+    from ed_harness.adapters.driving.ed_telemetry_ingress import stream_telemetry_sse
+
+    conn_status = _probe_telemetry(cfg.base_url, cfg.api_key)
+    _print_waiting(
+        console,
+        f"{conn_status} | Waiting for models stream... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
+    count = 0
+    async for raw in stream_telemetry_sse(cfg.base_url, api_key=cfg.api_key):
+        if cfg.limit is not None and count >= cfg.limit:
+            break
+        topic = str(raw.get("topic") or "")
+        if cfg.topic and topic != cfg.topic:
+            continue
+        ts = str(raw.get("timestamp") or datetime.now(UTC).strftime("%H:%M:%S"))
+        if "T" in ts:
+            ts = ts.split("T", 1)[1][:8]
+        try:
+            model = hydrate_frame(dict(raw))
+        except Exception as exc:  # noqa: BLE001
+            name = str(raw.get("event") or topic or "UnknownFrame")
+            if cfg.event_filter and name != cfg.event_filter:
+                continue
+            _emit_line(
+                console,
+                ts,
+                "WARN",
+                f"HydrationError:{name}",
+                {"error": str(exc), "raw": dict(raw)},
+                mode=cfg.mode,
+            )
+            count += 1
+            continue
+        name = type(model).__name__
+        if cfg.event_filter and name != cfg.event_filter:
+            continue
+        _emit_line(console, ts, "MODEL", name, _extract_fields(model), mode=cfg.mode)
+        count += 1
     return 0
 
 
@@ -288,6 +320,8 @@ def run_tail(cfg: TailConfig, console: Console) -> int:
             return _tail_otel(cfg, console)
         if cfg.view == TailView.STATE:
             return _tail_state(cfg, console)
-        return asyncio.run(_tail_sse(cfg, console))
+        if cfg.view == TailView.MODELS:
+            return asyncio.run(_tail_models(cfg, console))
+        return asyncio.run(_tail_raw_events(cfg, console))
     except KeyboardInterrupt:
         return 0
