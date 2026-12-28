@@ -16,8 +16,11 @@ last_updated_at: "2026-12-27"
 | `export` | Run `ed_harness.export_corpus_bundle()` using `bundles.yaml` | `--profile`, `--bundles-config`, `--source-dir`, `--out`, `--calculators`, `--compress` |
 | `down` | Stop `observability/docker-compose.yml` | `--config` |
 | `status` | Show read-only status of `ed-harness`, `ed-telemetry`, OTel, and latest capture | `--config`, `--json`, `--plain`, `--quiet`, `--no-color` |
+| `tail` | Tail `ed-harness` capture sink (`sink`, default) or container logs (`otel`) | `--view sink\|otel`, `--category`, `--source`, `--file`, `--limit`, `--json`, `--plain` |
 
-Global flag: `--config <path>` loads an explicit YAML session file.
+Global flags: `--config <path>`, `--json`, `--plain`, `-q`/`--quiet`, `-v`/`--verbose`, `--no-color`.
+
+> **Deprecated `tail` views:** `--view events`, `--view models`, and `--view state` are deprecated in favor of `--view sink --category <raw_telemetry|hydrated_model|state_projection|rule_decision|observability_metric>`.
 
 ---
 

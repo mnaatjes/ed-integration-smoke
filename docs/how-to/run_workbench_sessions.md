@@ -28,6 +28,28 @@ last_updated_at: "2026-12-27"
    .venv/bin/python scripts/session.py down
    ```
 
+### Tail Captured Envelopes (`--view sink --category ...`)
+
+In a second terminal while `live` is running, tail the exact `HarnessEnvelope` records written by `ed-harness`:
+
+```bash
+# Tail all captured envelopes from the latest .local/captures/session_*.jsonl
+.venv/bin/python scripts/session.py tail --view sink
+
+# Filter by envelope category
+.venv/bin/python scripts/session.py tail --view sink --category raw_telemetry
+.venv/bin/python scripts/session.py tail --view sink --category hydrated_model
+.venv/bin/python scripts/session.py tail --view sink --category state_projection
+.venv/bin/python scripts/session.py tail --view sink --category rule_decision
+.venv/bin/python scripts/session.py tail --view sink --category observability_metric
+
+# Tail OTel container logs
+.venv/bin/python scripts/session.py tail --view otel
+```
+
+* **Output:** Prints `[INFO] Tailing <file> | Waiting for new records... (Ctrl+C to stop)`, followed by one line per captured envelope (`HH:MM:SS [SINK] <Topic> category=... source=... payload=...`), or JSON/logfmt with `--json` / `--plain`.
+* **Deprecated views:** `--view events`, `--view models`, and `--view state` are deprecated (they open a separate connection to `ed-telemetry` instead of reading `ed-harness` output) and emit a `[WARN]` directing you to `--view sink --category <...>`.
+
 ---
 
 ## 2. View Grafana (Local Display vs. Headless Remote Host)
