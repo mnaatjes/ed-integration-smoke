@@ -55,7 +55,7 @@ last_updated_at: "2026-12-27"
 2. Play *Elite Dangerous* (or trigger journal events such as `FSDJump`, `FSSDiscoveryScan`, `Scan`).
 3. Press `Ctrl+C` when finished to flush and close the capture sinks cleanly.
 
-**What this does:** `ed-harness` writes raw envelopes to `.local/live_session.jsonl` for offline replay and streams OpenTelemetry metrics/traces to `localhost:4317` for Grafana. To inspect live `ed_harness_capture_*` counters from the CLI alongside Grafana, run `.venv/bin/python scripts/session.py tail --view metrics`.
+**What this does:** `ed-harness` writes raw envelopes to `.local/live_session.jsonl` for offline replay and streams OpenTelemetry metrics/traces to `localhost:4317` for Grafana.
 
 ---
 
