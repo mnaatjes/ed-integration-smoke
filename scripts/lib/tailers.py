@@ -74,6 +74,8 @@ class TailConfig:
     api_key: str | None = None
     topic: str | None = None
     event_filter: str | None = None
+    category: str | None = None
+    source: str | None = None
     file_path: Path | None = None
     out_dir: Path = Path(".local/captures")
     container_name: str = "ed-harness-otel-lgtm"
@@ -150,6 +152,10 @@ def _tail_sink(cfg: TailConfig, console: Console) -> int:
             if "T" in ts:
                 ts = ts.split("T", 1)[1][:8]
             event_name = str(payload.get("event") or payload.get("topic") or "Record")
+            if cfg.category and str(payload.get("category") or "") != cfg.category:
+                continue
+            if cfg.source and str(payload.get("source") or "") != cfg.source:
+                continue
             if cfg.event_filter and event_name != cfg.event_filter:
                 continue
             fields = {k: v for k, v in payload.items() if k not in ("timestamp", "event")}
@@ -311,8 +317,25 @@ def _tail_state(cfg: TailConfig, console: Console) -> int:
     return asyncio.run(_run())
 
 
+_DEPRECATED_VIEWS: dict[TailView, str] = {
+    TailView.EVENTS: "raw_telemetry",
+    TailView.MODELS: "hydrated_model",
+    TailView.STATE: "state_projection",
+}
+
+
 def run_tail(cfg: TailConfig, console: Console) -> int:
     """Execute the requested tailer view and handle KeyboardInterrupt cleanly."""
+    if cfg.view in _DEPRECATED_VIEWS and cfg.mode not in (OutputMode.JSON, OutputMode.QUIET):
+        cat = _DEPRECATED_VIEWS[cfg.view]
+        msg = (
+            f"--view {cfg.view.value} is deprecated; "
+            f"use '--view sink --category {cat}' instead."
+        )
+        if cfg.mode == OutputMode.PLAIN:
+            console.print(f"[WARN] {msg}", markup=False, highlight=False)
+        else:
+            console.print(status_badge("warn", msg))
     try:
         if cfg.view == TailView.SINK:
             return _tail_sink(cfg, console)
