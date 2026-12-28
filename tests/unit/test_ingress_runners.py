@@ -23,7 +23,7 @@ def test_parse_ingress_arg() -> None:
         parse_ingress_arg("telemetry,bogus")
 
 
-def test_run_multi_ingress_fault_isolation() -> None:
+def test_run_multi_ingress_fault_isolation(tmp_path: Path) -> None:
     written: list[HarnessEnvelope[Any]] = []
 
     class _FakeSink:
@@ -65,6 +65,7 @@ def test_run_multi_ingress_fault_isolation() -> None:
             api_key=None,
             sink=sink,
             adapter_factory=lambda k: _OkIngress() if k == "telemetry" else _FailIngress(),
+            harness_log_path=tmp_path / "harness_events.jsonl",
         )
     )
     assert total == 1

@@ -10,7 +10,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from scripts.lib.harness_events import HarnessLoggingHandler, emit_harness_event
+from scripts.lib.harness_events import (
+    DEFAULT_HARNESS_LOG,
+    HarnessLoggingHandler,
+    emit_harness_event,
+)
 
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
@@ -123,9 +127,15 @@ async def _run_single_ingress(
     sink: CompositeSinkAdapter,
     *,
     err_console: Any,
+    harness_log_path: Path = DEFAULT_HARNESS_LOG,
 ) -> int:
     count = 0
-    emit_harness_event("ingress_started", source=f"ingress.{key}", ingress=key)
+    emit_harness_event(
+        "ingress_started",
+        source=f"ingress.{key}",
+        ingress=key,
+        log_path=harness_log_path,
+    )
     try:
         async for envelope in adapter.stream():
             sink.write(envelope)
@@ -140,6 +150,7 @@ async def _run_single_ingress(
             source=f"ingress.{key}",
             ingress=key,
             error=str(exc),
+            log_path=harness_log_path,
         )
     finally:
         emit_harness_event(
@@ -147,6 +158,7 @@ async def _run_single_ingress(
             source=f"ingress.{key}",
             ingress=key,
             envelopes=count,
+            log_path=harness_log_path,
         )
         close = getattr(adapter, "close", None)
         if callable(close):
@@ -161,17 +173,26 @@ async def run_multi_ingress(
     api_key: str | None,
     sink: CompositeSinkAdapter,
     adapter_factory: Any = None,
+    harness_log_path: Path = DEFAULT_HARNESS_LOG,
 ) -> int:
     """Run all enabled live ingress adapters concurrently with fault isolation."""
     err_console = create_console(stderr=True)
     ed_harness_logger = logging.getLogger("ed_harness")
-    handler = HarnessLoggingHandler()
+    handler = HarnessLoggingHandler(log_path=harness_log_path)
     ed_harness_logger.addHandler(handler)
     factory = adapter_factory or (
         lambda key: _build_ingress_adapter(key, base_url=base_url, api_key=api_key)
     )
     tasks = [
-        asyncio.create_task(_run_single_ingress(key, factory(key), sink, err_console=err_console))
+        asyncio.create_task(
+            _run_single_ingress(
+                key,
+                factory(key),
+                sink,
+                err_console=err_console,
+                harness_log_path=harness_log_path,
+            )
+        )
         for key in ingresses
     ]
     try:
