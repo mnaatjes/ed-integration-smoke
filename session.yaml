@@ -15,7 +15,7 @@ capture:
 
 ingress:
   telemetry: true
-  events: false
-  state: false
-  rules: false
-  monitor: false
+  events: true
+  state: true
+  rules: true
+  monitor: true
