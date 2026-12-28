@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import subprocess
 import time
+import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -14,8 +16,43 @@ from typing import Any
 
 from rich.console import Console
 
+from scripts.lib.ui import status_badge
 from scripts.lib.ui.console import OutputMode
 from scripts.lib.ui.formatters import format_event_line
+
+
+def _extract_fields(obj: Any) -> dict[str, Any]:
+    """Extract non-None fields from Pydantic models, dataclasses, or plain objects."""
+    if hasattr(obj, "model_dump"):
+        return {k: v for k, v in obj.model_dump(exclude_none=True).items()}
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return {k: v for k, v in dataclasses.asdict(obj).items() if v is not None}
+    if hasattr(obj, "__dict__"):
+        return {k: v for k, v in vars(obj).items() if not k.startswith("_") and v is not None}
+    return {"value": str(obj)}
+
+
+def _probe_telemetry(base_url: str, api_key: str | None) -> str:
+    """Quick <2s health check to confirm ed-telemetry connectivity."""
+    url = f"{base_url.rstrip('/')}/api/v1/health"
+    headers = {"X-API-Key": api_key} if api_key else {}
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            if resp.status == 200:
+                return f"Connected to {base_url}"
+    except Exception as exc:  # noqa: BLE001
+        return f"Waiting for {base_url} ({type(exc).__name__})"
+    return f"Connected to {base_url}"
+
+
+def _print_waiting(console: Console, message: str, *, mode: OutputMode) -> None:
+    if mode in (OutputMode.JSON, OutputMode.QUIET):
+        return
+    if mode == OutputMode.PLAIN:
+        console.print(f"[INFO] {message}", markup=False, highlight=False)
+    else:
+        console.print(status_badge("info", message))
 
 
 class TailView(StrEnum):
@@ -88,6 +125,11 @@ def _tail_sink(cfg: TailConfig, console: Console) -> int:
     if not target.exists():
         raise FileNotFoundError(f"Capture file not found: {target}")
 
+    _print_waiting(
+        console,
+        f"Tailing {target} | Waiting for new records... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
     count = 0
     with target.open("r", encoding="utf-8") as fh:
         while True:
@@ -119,6 +161,11 @@ def _tail_sink(cfg: TailConfig, console: Console) -> int:
 
 
 def _tail_otel(cfg: TailConfig, console: Console) -> int:
+    _print_waiting(
+        console,
+        f"Tailing container {cfg.container_name} | Waiting for logs... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
     cmd = ["docker", "logs", "-f"]
     if cfg.limit is not None:
         cmd.extend(["--tail", str(cfg.limit)])
@@ -153,6 +200,12 @@ async def _tail_sse(cfg: TailConfig, console: Console) -> int:
     from ed_event_client import StreamConfig, create_event_client
     from ed_models import JournalEvent
 
+    conn_status = _probe_telemetry(cfg.base_url, cfg.api_key)
+    _print_waiting(
+        console,
+        f"{conn_status} | Waiting for {cfg.view.value} stream... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
     count = 0
     stream_cfg = StreamConfig(
         base_url=cfg.base_url,
@@ -173,7 +226,7 @@ async def _tail_sse(cfg: TailConfig, console: Console) -> int:
             return
         ts = datetime.now(UTC).strftime("%H:%M:%S")
         tag = "MODEL" if cfg.view == TailView.MODELS else "EVENT"
-        fields = event.model_dump(exclude_none=True) if hasattr(event, "model_dump") else {}
+        fields = _extract_fields(event)
         _emit_line(console, ts, tag, name, fields, mode=cfg.mode)
         count += 1
 
@@ -187,6 +240,13 @@ def _tail_state(cfg: TailConfig, console: Console) -> int:
     from ed_event_client import StreamConfig, create_event_client
     from ed_models import JournalEvent
     from ed_state_client import create_state_client
+
+    conn_status = _probe_telemetry(cfg.base_url, cfg.api_key)
+    _print_waiting(
+        console,
+        f"{conn_status} | Waiting for state updates... (Ctrl+C to stop)",
+        mode=cfg.mode,
+    )
 
     async def _run() -> int:
         count = 0
@@ -207,11 +267,7 @@ def _tail_state(cfg: TailConfig, console: Console) -> int:
             state_client.apply(ev)
             state = state_client.state
             ts = datetime.now(UTC).strftime("%H:%M:%S")
-            fields = (
-                state.model_dump(exclude_none=True)
-                if hasattr(state, "model_dump")
-                else {"state": str(state)}
-            )
+            fields = _extract_fields(state)
             _emit_line(console, ts, "STATE", "GameState", fields, mode=cfg.mode)
             count += 1
 
