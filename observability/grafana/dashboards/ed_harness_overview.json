@@ -29,7 +29,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "targets": [
         {
-          "expr": "rate(ed_harness_capture_errors_total[5m])",
+          "expr": "rate(ed_harness_capture_errors_total[5m]) or vector(0)",
           "legendFormat": "{{error_type}}"
         }
       ]
