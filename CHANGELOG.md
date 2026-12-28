@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
+### Added
+- Multi-ingress live session runner (`scripts/lib/ingress_runners.py`), `session.yaml` `ingress:` block, and `session.py live --ingress` / `replay --ingress` support for `telemetry`, `events`, `state`, `rules`, and `monitor` ([ADR 0041](architecture/adr/0041_multi_ingress_live_session_and_grafana_dashboards.md), [SDD-017](architecture/designs/SDD-017_multi_ingress_live_session_and_grafana_dashboards.md)).
+- Provisioned Grafana **`ED Harness`** folder (`observability/grafana/ed-harness.yaml`) with `$source`-filtered `ed_harness_overview.json`, `ed_harness_telemetry_models.json`, and `ed_harness_rules_monitor.json`.
+- Unit tests in `tests/unit/test_ingress_runners.py` (`47 passed` offline).
+
+### Changed
+- Bumped `ed-harness` dependency to `v0.4.0` (continuous SSE `capture` + OTLP capture throughput, error, and latency metrics).
+- Wired all Grafana panels to real `Prometheus` (`uid: "prometheus"`), added plain-language panel descriptions, updated PromQL windows (`ed_harness_capture_latency_ms_milliseconds_bucket`, `or vector(0)` on `Capture Errors`), and updated `session.py status` `pgrep` detection.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
