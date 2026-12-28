@@ -81,7 +81,7 @@ class TailConfig:
     file_path: Path | None = None
     out_dir: Path = Path(".local/captures")
     harness_log_path: Path = Path(".local/logs/harness_events.jsonl")
-    prometheus_url: str = "http://localhost:9090"
+    prometheus_url: str = "http://localhost:3000/api/datasources/proxy/uid/prometheus"
     container_name: str = "ed-harness-otel-lgtm"
     include_historical: bool = False
     limit: int | None = None
@@ -480,13 +480,16 @@ def _tail_harness(cfg: TailConfig, console: Console) -> int:
 
 
 def _query_prometheus_scalar(base_url: str, metric: str) -> float | None:
+    import base64
     import urllib.error
     import urllib.parse
     import urllib.request
 
     url = f"{base_url.rstrip('/')}/api/v1/query?{urllib.parse.urlencode({'query': metric})}"
+    token = base64.b64encode(b"admin:admin").decode("ascii")
+    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
     try:
-        with urllib.request.urlopen(url, timeout=2.0) as resp:
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
         return None
@@ -513,7 +516,7 @@ def _tail_metrics(cfg: TailConfig, console: Console) -> int:
     metrics = (
         "ed_harness_capture_envelopes_total",
         "ed_harness_capture_errors_total",
-        "ed_harness_capture_latency_ms_sum",
+        "ed_harness_capture_latency_ms_milliseconds_sum",
     )
     prev: dict[str, float] = {}
     count = 0
@@ -537,7 +540,7 @@ def _tail_metrics(cfg: TailConfig, console: Console) -> int:
         else:
             envelopes = values["ed_harness_capture_envelopes_total"]
             errors = values["ed_harness_capture_errors_total"]
-            latency_sum = values["ed_harness_capture_latency_ms_sum"]
+            latency_sum = values["ed_harness_capture_latency_ms_milliseconds_sum"]
             delta_env = envelopes - prev.get("envelopes", envelopes)
             prev["envelopes"] = envelopes
             fields: dict[str, Any] = {
