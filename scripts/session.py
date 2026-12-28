@@ -584,7 +584,7 @@ def _write_error_log(exc: Exception) -> Path:
 
 def _collect_status_snapshot(cfg: SessionConfig) -> dict[str, Any]:
     pgrep = subprocess.run(
-        ["pgrep", "-f", "ed-harness"],
+        ["pgrep", "-f", r"ed_harness\.bootstrap\.cli|ed-harness"],
         capture_output=True,
         text=True,
         check=False,
