@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Semantic `--view sink` tags (`[RAW]`, `[MODEL]`, `[STATE]`, `[RULE]`, `[METRIC]`, `[ERR]`), `raw_telemetry` payload unwrapping, `observability_metric` formatting, `--view harness` sidecar logging (`.local/logs/harness_events.jsonl`), and `--view metrics` Grafana Prometheus polling ([ADR 0045](architecture/adr/0045_semantic_sink_tags_and_harness_tail_views.md), PR #72, PR #73).
+- Canonical `--view sink` (default, with `--category` and `--source` filters) and `--view otel` tail views, plus Diátaxis documentation updates ([ADR 0044](architecture/adr/0044_canonical_sink_and_otel_tail_views.md), PR #70, PR #71).
+- Pre-stream connection status banners and verbose DTO / raw-vs-hydrated audit in `session.py tail` ([ADR 0042](architecture/adr/0042_tail_connection_status_and_verbose_fields.md), [ADR 0043](architecture/adr/0043_tail_raw_events_and_hydration_audit.md), PR #68, PR #69).
+
 ### Changed
 - Defaulted `scripts/session.py live` and `session.yaml` to `--ingress all` (`telemetry,events,state,rules,monitor`) (PR #66).
+- Deprecated `--view events|models|state` in favor of `--view sink --category <...>` (PR #70).
 
 ### Fixed
 - Fixed `state` (`create_state_client()` + `ed_event_client` `apply()`), `rules` (`EdRulesIngressAdapter()`), and `monitor` (`MonitorBusIngressAdapter()`) wiring in `scripts/lib/ingress_runners.py` and `scripts/lib/tailers.py` (PR #67).
+- Fixed `--view metrics` to query Prometheus via Grafana's datasource proxy (`http://localhost:3000/api/datasources/proxy/uid/prometheus`) using `ed_harness_capture_latency_ms_milliseconds_sum` (PR #73).
+- Isolated `pytest` from `.local/logs/harness_events.jsonl` via `harness_log_path` in `run_multi_ingress()` and `tests/unit/test_ingress_runners.py` (PR #74).
 
 ## [0.7.0] - 2026-12-28
 
