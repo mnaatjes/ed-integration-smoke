@@ -10,6 +10,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "Captured Envelopes / sec",
+      "description": "Rate of Elite Dangerous events/frames flowing from ed-telemetry into ed-harness sinks, grouped by category and topic (e.g., FSDJump, StatusTelemetry). Healthy: > 0 during active gameplay.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "targets": [
         {
@@ -22,6 +23,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Capture Errors",
+      "description": "Rate of pipeline failures inside ed-harness (malformed payloads, hydration failures, or sink write errors), grouped by error_type. Healthy: flat 0.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "targets": [
         {
@@ -34,6 +36,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Ingress-to-Sink Latency (p95 ms)",
+      "description": "95th-percentile time in milliseconds from receiving an envelope in ed-harness to completing the sink write. Healthy: low, steady ms without upward spikes.",
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
       "targets": [
         {
