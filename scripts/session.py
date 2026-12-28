@@ -83,7 +83,7 @@ class SessionConfig:
     out_dir: Path = Path(".local/captures")
     jsonl_enabled: bool = True
     sqlite_enabled: bool = True
-    enabled_ingresses: tuple[str, ...] = ("telemetry",)
+    enabled_ingresses: tuple[str, ...] = INGRESS_KEYS
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ class SessionStatus:
     grafana_url: str
     remote_grafana_url: str | None = None
     bytes_written: int = 0
-    ingresses: tuple[str, ...] = ("telemetry",)
+    ingresses: tuple[str, ...] = INGRESS_KEYS
 
 
 class SessionPresenter:
@@ -183,7 +183,7 @@ def load_session_config(
         "telemetry": {},
         "otel": {},
         "capture": {},
-        "ingress": {"telemetry": True},
+        "ingress": dict.fromkeys(INGRESS_KEYS, True),
     }
     for layer in (yaml_data, local_data, explicit_data):
         for section in ("telemetry", "otel", "capture", "ingress"):
@@ -209,7 +209,7 @@ def load_session_config(
         enabled_ingresses = parse_ingress_arg(cli_ingress)
     else:
         enabled = tuple(k for k in INGRESS_KEYS if bool(merged["ingress"].get(k, False)))
-        enabled_ingresses = enabled or ("telemetry",)
+        enabled_ingresses = enabled or INGRESS_KEYS
 
     return SessionConfig(
         telemetry_url=str(url),

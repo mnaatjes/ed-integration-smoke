@@ -62,7 +62,7 @@ def test_build_capture_cmd_enables_jsonl_sqlite_otlp_by_default() -> None:
         jsonl_path=Path(".local/captures/s.jsonl"),
         sqlite_path=Path(".local/captures/s.db"),
     )
-    assert "capture" in cmd
+    assert "scripts.lib.ingress_runners" in cmd
     assert "--url" in cmd and "http://michael-desktop:8080" in cmd
     assert "--out" in cmd and ".local/captures/s.jsonl" in cmd
     assert "--sqlite" in cmd and ".local/captures/s.db" in cmd
@@ -187,3 +187,14 @@ def test_main_status_json_plain_and_help(
 
     assert session.main(["help", "status"]) == 0
     assert "status" in capsys.readouterr().out
+
+
+def test_session_defaults_to_all_ingresses(tmp_path: Path) -> None:
+    from scripts.lib.ingress_runners import INGRESS_KEYS
+    from scripts.session import build_capture_cmd, load_session_config
+
+    cfg = load_session_config(default_path=tmp_path / "missing.yaml")
+    assert cfg.enabled_ingresses == INGRESS_KEYS
+    cmd = build_capture_cmd(cfg, jsonl_path=Path("out.jsonl"), sqlite_path=None)
+    assert "scripts.lib.ingress_runners" in cmd
+    assert "telemetry,events,state,rules,monitor" in cmd

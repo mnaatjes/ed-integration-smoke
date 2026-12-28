@@ -75,7 +75,8 @@ def test_run_multi_ingress_fault_isolation() -> None:
 def test_session_config_and_capture_cmd_multi_ingress(tmp_path: Path) -> None:
     yaml_file = tmp_path / "session.yaml"
     yaml_file.write_text(
-        "ingress:\n  telemetry: true\n  events: true\n  state: false\n",
+        "ingress:\n  telemetry: true\n  events: true\n  state: false\n"
+        "  rules: false\n  monitor: false\n",
         encoding="utf-8",
     )
     cfg = load_session_config(default_path=yaml_file)
