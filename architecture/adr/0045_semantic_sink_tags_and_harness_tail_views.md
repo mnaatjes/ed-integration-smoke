@@ -11,8 +11,9 @@ status: "proposed"
 * **Status:** Proposed
 * **Date:** 2026-12-28
 * **Deciders:** `@mnaatjes`
-* **Extends:** `architecture/adr/0044_canonical_sink_and_otel_tail_views.md`
-* **Related:** `architecture/adr/0039_cli_ui_standardization_session_tail_and_clig_compliance.md`
+* **Partially Supersedes:**
+  * `architecture/adr/0044_canonical_sink_and_otel_tail_views.md` (replaces generic `[SINK]` formatting and the inaccurate `state_projection`/`rule_decision` category names with `ed-harness`'s 4 canonical `DataCategory` values, `source`-based `[STATE]` routing, and adds `--view harness` and `--view metrics`)
+  * `architecture/adr/0039_cli_ui_standardization_session_tail_and_clig_compliance.md` (Section 2.2 `tail` views and `[SINK]` tag formatting)
 
 ---
 
@@ -83,7 +84,23 @@ Add `--view metrics` to `session.py tail` to poll the local `otel-lgtm` Promethe
 
 ---
 
-## 3. Consequences
+## 3. Diátaxis Documentation Impact
+
+Implementing this ADR requires updating the following user-facing files in `docs/`:
+
+* **`docs/how-to/run_workbench_sessions.md` (How-To):**
+  * Replace invalid `--category state_projection` and `--category rule_decision` examples with `--category hydrated_model --source ed-state-client` and `--category rule_outcome`.
+  * Update the **Output:** description from `HH:MM:SS [SINK] <Topic> category=... source=... payload=...` to semantic category/error tags (`[RAW]`, `[MODEL]`, `[STATE]`, `[RULE]`, `[METRIC]`, `[ERR]`), flattened `key=value` TTY output, and `logfmt` `--plain` examples.
+  * Add usage examples for `--view harness` (tailing `.local/logs/harness_events.jsonl`) and `--view metrics` (live `ed_harness_capture_*` Prometheus counters).
+* **`docs/reference/session_cli_and_config.md` (Reference):**
+  * Update the `tail` subcommand row in Section 1 to document `--view sink|otel|harness|metrics`.
+  * Update the deprecated views callout to list the 4 canonical `DataCategory` values (`raw_telemetry`, `hydrated_model`, `rule_outcome`, `observability_metric`) plus `--source ed-state-client` for `GameState` snapshots.
+* **`docs/how-to/collect_and_view_telemetry_in_grafana.md` (How-To):**
+  * Add a brief cross-reference to `session.py tail --view metrics` for CLI inspection of `ed_harness_capture_*` counters alongside Grafana.
+
+---
+
+## 4. Consequences
 
 * **Positive:** Operators gain unified Terminal 2 visibility across game data (`[RAW]`, `[MODEL]`, `[STATE]`), package instrumentation (`[RULE]`, `[METRIC]`), harness lifecycle/errors (`--view harness`), and OTel sink throughput (`--view metrics`) with zero changes to `ed-harness`.
 * **Positive:** `--json` remains 100% backwards-compatible for automated consumers.
