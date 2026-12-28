@@ -53,6 +53,12 @@ Extend `scripts/session.py live` and `observability/grafana/` using the followin
      * **`ED Harness — Telemetry & Models`** (`ed-telemetry` + `ed-event-client` + `ed-state-client` rates by `topic` and hydration coverage).
      * **`ED Harness — Rules & Monitor`** (`ed-rules` decision rates/outcomes + `ed-monitor` / `ed-probes` latency/lag gauges).
 
+### 2.3 Regime Coverage (`live` vs. `replay` vs. `export`)
+
+* **`live` (5 network/bus driving adapters):** Requires all 5 driving ingress adapters because each upstream (`ed-telemetry`, `ed-event-client`, `ed-state-client`, `ed-rules`, `ed-monitor`) is an independent live stream.
+* **`replay` (`JsonlReplayIngressAdapter` + `--ingress` filter):** Does **not** wire the 5 live network adapters because captured `.jsonl` files already preserve canonical `HarnessEnvelope` records (`category`, `source`, `topic`, `payload`) across all 5 types. Instead, `replay` adds optional `--ingress` filtering (matching `source` / `category`) and ensures `observability_metric` records route to `OtlpSinkAdapter` when `--otel` is enabled.
+* **`export` (`CorpusBundleExporter`):** Already scans all `.jsonl`/`.jsonl.gz` files in `.local/captures/` across all envelope categories (`HydrationCoverageCalculator`, `RuleOutcomeSummaryCalculator`, etc.).
+
 ---
 
 ## 3. Rejected Alternatives

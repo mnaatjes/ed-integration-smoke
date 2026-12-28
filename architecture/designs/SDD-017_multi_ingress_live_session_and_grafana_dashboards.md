@@ -62,6 +62,8 @@ Create `scripts/lib/ingress_runners.py` (launched as a subprocess by `scripts/se
 ## 4. `scripts/session.py` CLI & `status` Integration
 
 * **`live` flag:** Add `--ingress` (`all` or comma-separated subset of `telemetry,events,state,rules,monitor`).
+* **`replay` flag & routing:** Add optional `--ingress` filter (filtering `JsonlReplayIngressAdapter` records by `source` / `category`) and route `observability_metric` envelopes to `OtlpSinkAdapter` when `--otel` is enabled (no live network adapters are opened during `replay`).
+* **`export`:** Unchanged—`CorpusBundleExporter` already aggregates all categories in `.local/captures/`.
 * **`SessionStatus` / `SessionPresenter`:** Display active `Ingresses` row (e.g., `telemetry, events, state`) in `kv_table()`.
 * **`status` subcommand:** Update `pgrep` pattern to match both `ed_harness.bootstrap.cli` and `scripts.lib.ingress_runners`.
 
