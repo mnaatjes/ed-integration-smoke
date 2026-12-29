@@ -231,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ingress", default="telemetry")
     parser.add_argument("--replay-file", type=Path, default=None)
     parser.add_argument("--max-events", type=int, default=None)
+    parser.add_argument("--speed", type=float, default=None)
+    parser.add_argument("--max-gap", type=float, default=None)
     parser.add_argument("--analyzer", action="append", default=[])
     parser.add_argument("--report-dir", type=Path, default=Path(".local/reports"))
     args = parser.parse_args(argv)
@@ -267,7 +269,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     sink = create_composite_sink(domain_sinks=domain_sinks, observability_sinks=obs_sinks)
     try:
         if args.replay_file is not None:
-            replay_ingress = open_replay(args.replay_file)
+            replay_ingress = open_replay(
+                args.replay_file,
+                speed=args.speed,
+                max_gap_s=args.max_gap,
+            )
             count = create_capture_pipeline(
                 replay_ingress,
                 sink,

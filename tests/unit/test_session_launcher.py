@@ -198,3 +198,32 @@ def test_session_defaults_to_all_ingresses(tmp_path: Path) -> None:
     cmd = build_capture_cmd(cfg, jsonl_path=Path("out.jsonl"), sqlite_path=None)
     assert "scripts.lib.ingress_runners" in cmd
     assert "telemetry,events,state,rules,monitor" in cmd
+
+
+def test_parse_replay_speed_and_build_replay_cmd() -> None:
+    from scripts.session import build_replay_cmd, parse_replay_speed
+
+    assert parse_replay_speed(None) is None
+    assert parse_replay_speed("max") is None
+    assert parse_replay_speed("fast") is None
+    assert parse_replay_speed("realtime") == 1.0
+    assert parse_replay_speed("10.0") == 10.0
+    with pytest.raises(ValueError, match="Invalid --speed"):
+        parse_replay_speed("0")
+    with pytest.raises(ValueError, match="Invalid --speed"):
+        parse_replay_speed("slow")
+
+    cmd_plain = build_replay_cmd(Path("cap.jsonl"), speed=1.0, max_gap_s=5.0)
+    assert "ed_harness.bootstrap.cli" in cmd_plain
+    assert "--speed" in cmd_plain and "1.0" in cmd_plain
+    assert "--max-gap" in cmd_plain and "5.0" in cmd_plain
+
+    cmd_analyzed = build_replay_cmd(
+        Path("cap.jsonl"),
+        analyzers=["event-counts"],
+        speed=2.5,
+        max_gap_s=1.0,
+    )
+    assert "scripts.lib.ingress_runners" in cmd_analyzed
+    assert "--speed" in cmd_analyzed and "2.5" in cmd_analyzed
+    assert "--max-gap" in cmd_analyzed and "1.0" in cmd_analyzed
