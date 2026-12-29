@@ -25,11 +25,21 @@ Analytical tools such as **Timing / Race Skew** and **Semantic / Value Divergenc
 
 ---
 
-## 2. Placement & Fleet Boundary (ADR 0046)
+## 2. Placement & Fleet Boundary (`src/analyzers/`, ADR 0046)
 
-* **Domain analyzer implementations** (which know about *Elite Dangerous* models, `ed-state-client`, and property paths) live in `ed-integration-smoke` (`src/<package>/` for reusable analyzers, or `prototypes/` during experimentation).
+* **Canonical Workbench Analyzers (`src/analyzers/`):** Reusable, CLI-togglable `EnvelopeAnalyzerPort` implementations (which know about *Elite Dangerous* models, `ed-state-client`, and property paths) live under `src/analyzers/`:
+
+```text
+src/analyzers/
+├── __init__.py          # Public exports: build_analyzers, list_analyzers
+├── registry.py          # Canonical name -> EnvelopeAnalyzerPort factory registry
+└── ...                  # Individual analyzer modules (e.g. timing_skew.py, value_divergence.py)
+```
+
+* **Experimental Prototypes (`prototypes/`):** Draft calculators stay in `prototypes/` (`INV-PROTO-ONEWAY-01`) until promoted into `src/analyzers/`.
+* **Invariant Enforcement:** Add `analyzers` to `.importlinter` (`analyzers` ↛ `scripts`, `prototypes`) and update CI / `verify-all` to run `.venv/bin/mypy src/ scripts/ tests/`.
 * **`ed-probes` and `ed-monitor`** remain strictly upstream fleet packages observing live `ed-*` libraries via `monitor-bus`; they never ingest `HarnessEnvelope` or depend on `ed-harness`.
-* **`scripts/session.py` & [`scripts/lib/ingress_runners.py`](file:///home/michael/src/github.com/mnaatjes/ed-integration-smoke/scripts/lib/ingress_runners.py#L239)** wire selected `EnvelopeAnalyzerPort` instances into `ed-harness`'s `AnalyzerSinkAdapter` inside `CompositeSinkAdapter`, ensuring analyzers drink from the **exact same `ed-harness` funnel** as `JsonlSinkAdapter`, `SqliteSinkAdapter`, and `session.py tail`.
+* **`scripts/session.py` & [`scripts/lib/ingress_runners.py`](file:///home/michael/src/github.com/mnaatjes/ed-integration-smoke/scripts/lib/ingress_runners.py#L239)** resolve selected analyzers from `analyzers.registry` and wire them into `ed-harness`'s `AnalyzerSinkAdapter` inside `CompositeSinkAdapter`, ensuring analyzers drink from the **exact same `ed-harness` funnel** as `JsonlSinkAdapter`, `SqliteSinkAdapter`, and `session.py tail`.
 
 ---
 
