@@ -14,13 +14,14 @@ last_updated_at: "2026-12-29"
   * `architecture/adr/0046_workbench_directory_boundaries_and_enforcement.md`
   * `architecture/rfcs/0026_property_confluence_and_accuracy_analysis.md`
   * `ed-harness/architecture/adr/0011_sink_invariants_and_enforcement.md`
-  * `ed-harness/architecture/rfcs/0007_envelope_analyzer_port_and_facade_improvements.md`
+  * `ed-harness/architecture/adr/0012_envelope_analyzer_port_and_facade_improvements.md`
+  * `ed-harness/architecture/designs/SDD-002_envelope_analyzer_port_and_facade.md`
 
 ---
 
 ## 1. Context and Problem Statement
 
-Analytical tools such as **Timing / Race Skew** and **Semantic / Value Divergence** (RFC 0026) need to run across **both** `session.py live` and `session.py replay` inside `ed-integration-smoke`. `ed-harness` RFC 0007 defines the domain-blind `EnvelopeAnalyzerPort` and `AnalyzerSinkAdapter` bridge; this RFC defines how `ed-integration-smoke` implements domain-aware analyzers, isolates their outputs by regime (`live` vs. `replay`), and wires them into `scripts/session.py`.
+Analytical tools such as **Timing / Race Skew** and **Semantic / Value Divergence** (RFC 0026) need to run across **both** `session.py live` and `session.py replay` inside `ed-integration-smoke`. `ed-harness` (`v0.6.0`, ADR 0012 / SDD-002) now provides the domain-blind `EnvelopeAnalyzerPort`, `AnalyzerOutput`, `AnalyzerSinkAdapter`, and top-level facade helpers (`create_composite_sink`, `open_replay`, `iter_envelopes`); this RFC defines how `ed-integration-smoke` implements domain-aware analyzers, isolates their outputs by regime (`live` vs. `replay`), and wires them into `scripts/session.py`.
 
 ---
 
@@ -83,11 +84,11 @@ flowchart LR
 
 ## 5. Session CLI & Runner Integration
 
-1. **Bump `ed-harness` dependency** in `pyproject.toml` once `ed-harness` RFC 0007 is implemented and tagged.
+1. **Bump `ed-harness` dependency** in `pyproject.toml` to `tag = "v0.6.0"` and run `uv sync` to pull in `EnvelopeAnalyzerPort`, `AnalyzerOutput`, `AnalyzerSinkAdapter`, `create_composite_sink`, and `open_replay`.
 2. **Unified Regime UX (`scripts/session.py` `live` and `replay`):**
    * `--analyzer <name>` (repeatable or comma-separated) selecting registered `EnvelopeAnalyzerPort` implementations—identical UX across `live` and `replay`.
    * `--report-dir <path>` (default `.local/reports/`).
    * `--no-otel` on `replay` to suppress OTLP emission when running offline analysis.
 3. **Runner wiring (`scripts/lib/ingress_runners.py`):**
-   * Construct `AnalyzerSinkAdapter(analyzers=..., observability_sink=otlp_sink, report_dir=...)` with periodic `flush()` checkpoints so `.json` summaries stay current during live runs while `*_findings.jsonl` streams immediately on `write()`.
+   * Construct `AnalyzerSinkAdapter(analyzers=..., observability_sink=otlp_sink, report_dir=..., regime=..., session_id=..., flush_interval_events=...)` and append it to `domain_sinks` via `create_composite_sink(...)` so `.json` summaries stay current via periodic `flush()` checkpoints while `*_findings.jsonl` streams immediately on `write()`.
    * Preserve per-sink fault isolation (`INV-PORT-FAILSAFE-01`) so analyzer errors never drop domain captures.
