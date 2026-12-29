@@ -1,0 +1,45 @@
+name: Workbench Quality & Boundary CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Verify Quality, Import Boundaries & Offline Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure Git Auth for Private Fleet Repos (if GH_PAT is set)
+        if: env.GH_PAT != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          git config --global url."https://x-access-token:${GH_PAT}@github.com/mnaatjes/".insteadOf "https://github.com/mnaatjes/"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Astral uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Synchronize Locked Virtual Environment
+        run: uv sync --frozen
+
+      - name: Run Ruff Linter
+        run: .venv/bin/ruff check .
+
+      - name: Run MyPy Type Checker
+        run: .venv/bin/mypy scripts/ tests/
+
+      - name: Run Import Linter Boundary Checks
+        run: .venv/bin/lint-imports
+
+      - name: Run Offline Pytest Suite
+        run: .venv/bin/pytest -m "not smoke"
