@@ -47,6 +47,17 @@ We adopt the directory boundaries and enforcement rules from RFC 0027 as binding
 3. **Consolidate `incubator/`:** Remove duplicate `incubators/` directory and retain `incubator/` as the single canonical staging root.
 4. **Enforce `.local/` & Test Isolation:** Write analyzer reports to `.local/reports/` and sidecar logs to `.local/logs/`, and require `tests/` to isolate all file I/O via `tmp_path` fixtures.
 
+### 2.3 Automated Enforcement Gates (`.pre-commit` & GitHub Actions CI)
+
+To prevent boundary regressions from reaching `main`, ADR 0046 adds two automated gates:
+
+1. **Local Pre-Commit Gate (`.pre-commit-config.yaml`):** Runs fast, offline checks on every commit:
+   * Hygiene & formatting (`trailing-whitespace`, `end-of-file-fixer`, `ruff`, `ruff-format`).
+   * Local architectural boundary checks (`.venv/bin/lint-imports` and `.venv/bin/pytest tests/architecture/test_workbench_boundaries.py`).
+2. **PR Merge Gate (`.github/workflows/ci.yml`):** Runs on pull requests and pushes to `main`:
+   * Installs locked dependencies via `uv sync --frozen` (supporting `GH_PAT` / git credentials if any `[tool.uv.sources]` fleet repositories are private).
+   * Runs `.venv/bin/ruff check .`, `.venv/bin/mypy scripts/ tests/` (and `src/` once populated), `.venv/bin/lint-imports`, and `.venv/bin/pytest -m "not smoke"`.
+
 ---
 
 ## 3. Consequences
