@@ -16,7 +16,7 @@ status: "draft"
 
 ## 1. Context & Problem Statement
 
-With the core `ed-*` libraries (`ed-telemetry`, `ed-transport`, `ed-schema`, `ed-models`, `ed-resolver`, `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-ui-core`, `ed-ui-tk`, `ed-ui-cli`, `ed-translator`, `ed-connector`, and `ed-harness`) in place, we need to decide how a formal, single-install end-product application (`ed-app`) composes `ed-telemetry` alongside the client and orchestration packages.
+With the core `ed-*` libraries (`ed-telemetry`, `ed-transport`, `ed-schema`, `ed-models`, `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-ui-core`, `ed-ui-tk`, `ed-ui-cli`, `ed-translator`, `ed-connector`, and `ed-harness`) in place, we need to decide how a formal, single-install end-product application (`ed-app`) composes `ed-telemetry` alongside the client and orchestration packages.
 
 During development, running `ed-telemetry` on the game-host while running client or workbench code on a separate development host is convenient. In a shipped end-product, however, users expect a single deployable application without manually launching multiple processes or configuring IP/port pairs.
 
@@ -42,7 +42,7 @@ During development, running `ed-telemetry` on the game-host while running client
 flowchart LR
     subgraph Launcher["Single Application Launcher / Supervisor (ed-app)"]
         subgraph App["App Container (Core Functionality)"]
-            CC["ed-client-core / ed-resolver"]
+            CC["ed-client-core"]
             EC["ed-event-client"]
             SC["ed-state-client"]
             TR["ed-translator"]
@@ -67,8 +67,8 @@ flowchart LR
 
 | Dimension | App Container (Core Functionality) | Managed Sidecar (Operational Functionality) |
 | :--- | :--- | :--- |
-| **Packages** | `ed-client-core`, `ed-resolver`, `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, `ed-ui-core`/`tk`/`cli`, and optional `ed-harness[otel]`. | `ed-telemetry` (`v1.2.2+`). |
-| **Primary Responsibility** | Domain state reduction, catalog resolution, schema translation, third-party API orchestration, user interface, and optional harness diagnostics/analyzers. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
+| **Packages** | `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, `ed-ui-core`/`tk`/`cli`, and optional `ed-harness[otel]`. | `ed-telemetry` (`v1.2.2+`). |
+| **Primary Responsibility** | Domain state reduction, schema translation, third-party API orchestration, user interface, and optional harness diagnostics/analyzers. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
 | **Lifecycle Owner** | Primary user-facing process (entry point). | Automatically provisioned, started, restarted on crash, stopped on exit, and updated by the app launcher (or OS service on remote game-host in dev). |
 | **Network Boundary** | Consumes HTTP/SSE via `ed-transport`; dispatches outbound HTTPS to third-party APIs via `ed-connector`. | Binds `127.0.0.1` loopback in shipped mode (zero auth friction) or LAN with API key auth in remote dev mode. |
 | **Out of Scope** | Direct OS journal file polling, file-handle locking, Wine/Windows path discovery. | Domain state reduction, third-party API credentials/envelopes, UI rendering. |
