@@ -2,7 +2,7 @@
   "title": "ED Harness Analyzers",
   "uid": "ed-harness-analyzers",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "tags": ["ed-harness", "analyzers", "confluence", "otel"],
   "panels": [
@@ -17,12 +17,17 @@
         "defaults": {
           "min": 0,
           "max": 1,
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
         }
       },
       "targets": [
         {
-          "expr": "property_confluence_agreement_score",
+          "expr": "avg by (source) (property_confluence_agreement_score)",
           "legendFormat": "{{source}}"
         }
       ]
@@ -36,12 +41,17 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "fieldConfig": {
         "defaults": {
-          "unit": "ms"
+          "unit": "ms",
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
         }
       },
       "targets": [
         {
-          "expr": "property_confluence_delta_ms",
+          "expr": "avg by (source) (property_confluence_delta_ms)",
           "legendFormat": "{{source}}"
         }
       ]
@@ -53,9 +63,18 @@
       "description": "Cross-source value conflict indicator from ValueDivergenceAnalyzer (0 when no conflicts).",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
       "targets": [
         {
-          "expr": "property_confluence_conflict_total or vector(0)",
+          "expr": "max by (source) (property_confluence_conflict_total) or vector(0)",
           "legendFormat": "{{source}}"
         }
       ]
@@ -67,9 +86,18 @@
       "description": "Running total of envelopes inspected by EventCountsAnalyzer.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
       "targets": [
         {
-          "expr": "analyzer_event_total",
+          "expr": "max by (source) (analyzer_event_total)",
           "legendFormat": "{{source}}"
         }
       ]
