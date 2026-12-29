@@ -32,6 +32,7 @@ class ValueDivergenceAnalyzer:
             lambda: deque(maxlen=self._max_window_items)
         )
         self._pair_counts: dict[tuple[str, str, str], list[int]] = defaultdict(lambda: [0, 0])
+        self._total_conflicts = 0
 
     @property
     def name(self) -> str:
@@ -63,6 +64,7 @@ class ValueDivergenceAnalyzer:
                 if matched:
                     counts[1] += 1
                 else:
+                    self._total_conflicts += 1
                     detail_str = (
                         f"property={prop} source_a={prev.source} source_b={envelope.source}"
                     )
@@ -72,7 +74,7 @@ class ValueDivergenceAnalyzer:
                             source=f"analyzer.{self.name}",
                             kind="counter",
                             name="property_confluence_conflict_total",
-                            value=1.0,
+                            value=float(self._total_conflicts),
                             detail=detail_str,
                         )
                     )
