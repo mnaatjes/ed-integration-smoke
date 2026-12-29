@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Event Counts & Sequence Latency Analyzers (`ADR 0049`):**
+  - Added `EventCountsAnalyzer` (`event-counts`, `src/analyzers/event_counts.py`) emitting `analyzer_event_total` running totals and per-category/source/topic summaries (PR #82, PR #83).
+  - Added `SequenceLatencyAnalyzer` (`sequence-latency`, `src/analyzers/sequence_latency.py`) emitting `analyzer_sequence_latency_ms`, latency-spike findings, and `p95_ms`/`avg_ms`/`max_ms` stream summaries ([ADR 0049](architecture/adr/0049_sequence_latency_analyzer.md), PR #86).
+- **Variable-Speed Replay (`ADR 0048`):**
+  - Bumped `ed-harness` to `v0.7.0` and wired `--speed` (`max`/`fast`, `realtime`, or float multiplier) and `--max-gap` into `scripts/session.py replay` and `scripts/lib/ingress_runners.py` ([ADR 0048](architecture/adr/0048_variable_speed_replay_and_grafana_telemetry.md), PR #84).
+- **Grafana Analyzers Dashboard:**
+  - Provisioned `observability/grafana/dashboards/ed_harness_analyzers.json` (`uid: ed-harness-analyzers`) with 5 panels (`Cross-Source Agreement Score`, `Confluence Arrival Skew`, `Value Conflict Events`, `Analyzer Events Processed`, `Sequence / Cadence Latency`) aggregating across ephemeral `instance` UUIDs with `showPoints: "always"` (PR #83, PR #86).
+
+### Fixed
+- Unwrapped stringified `telemetry.journal` inner JSON (`payload["payload"]`) and added PascalCase paths (`Ship`, `StarSystem`, `Docked`) for `ed-event-client` in `src/analyzers/_property_extract.py` (PR #82).
+- Updated `ValueDivergenceAnalyzer` to emit cumulative running conflict totals (`_total_conflicts`) for `property_confluence_conflict_total` instead of `1.0` (PR #85).
+
 ## [0.9.0] - 2026-12-29
 
 ### Added
