@@ -1,0 +1,53 @@
+"""Canonical registry for CLI-togglable EnvelopeAnalyzerPort implementations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+from ed_harness import EnvelopeAnalyzerPort
+
+from analyzers.timing_skew import TimingSkewAnalyzer
+from analyzers.value_divergence import ValueDivergenceAnalyzer
+
+AnalyzerFactory = Callable[[], EnvelopeAnalyzerPort]
+
+_REGISTRY: dict[str, AnalyzerFactory] = {}
+
+
+def register_analyzer(name: str, factory: AnalyzerFactory) -> None:
+    """Register an analyzer factory under a canonical CLI name."""
+    _REGISTRY[name] = factory
+
+
+def list_analyzers() -> list[str]:
+    """Return sorted canonical analyzer names."""
+    return sorted(_REGISTRY)
+
+
+def build_analyzers(names: Sequence[str]) -> list[EnvelopeAnalyzerPort]:
+    """Instantiate selected analyzers by canonical name (supports 'all' or CSV items)."""
+    expanded: list[str] = []
+    for raw in names:
+        for part in raw.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            if token == "all":
+                expanded.extend(list_analyzers())
+            else:
+                expanded.append(token)
+
+    seen: set[str] = set()
+    instances: list[EnvelopeAnalyzerPort] = []
+    for name in expanded:
+        if name in seen:
+            continue
+        if name not in _REGISTRY:
+            raise ValueError(f"Unknown analyzer '{name}'. Valid: {list_analyzers()}")
+        seen.add(name)
+        instances.append(_REGISTRY[name]())
+    return instances
+
+
+register_analyzer("timing-skew", TimingSkewAnalyzer)
+register_analyzer("value-divergence", ValueDivergenceAnalyzer)

@@ -28,7 +28,7 @@ The project uses a local virtual environment located at `.venv/` in the reposito
 .venv/bin/ruff check .
 
 # 3. Run MyPy type checker:
-.venv/bin/mypy scripts/ tests/
+.venv/bin/mypy src/ scripts/ tests/
 
 # 4. Run Import Linter boundary checks:
 .venv/bin/lint-imports

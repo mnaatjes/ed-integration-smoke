@@ -347,9 +347,11 @@ def build_capture_cmd(
     *,
     jsonl_path: Path | None,
     sqlite_path: Path | None,
+    analyzers: Sequence[str] = (),
+    report_dir: Path | None = None,
 ) -> list[str]:
     """Build the capture CLI command (ed-harness CLI or multi-ingress runner)."""
-    if cfg.enabled_ingresses != ("telemetry",):
+    if cfg.enabled_ingresses != ("telemetry",) or analyzers:
         cmd = [
             sys.executable,
             "-m",
@@ -376,6 +378,10 @@ def build_capture_cmd(
         cmd.extend(["--sqlite", str(sqlite_path)])
     if cfg.otel_enabled:
         cmd.extend(["--otlp", cfg.otel_endpoint])
+    for name in analyzers:
+        cmd.extend(["--analyzer", name])
+    if analyzers and report_dir is not None:
+        cmd.extend(["--report-dir", str(report_dir)])
     return cmd
 
 
@@ -384,9 +390,24 @@ def build_replay_cmd(
     *,
     otlp_endpoint: str | None = None,
     max_events: int | None = None,
+    analyzers: Sequence[str] = (),
+    report_dir: Path | None = None,
 ) -> list[str]:
-    """Build the ed-harness replay CLI command."""
-    cmd = [sys.executable, "-m", "ed_harness.bootstrap.cli", "replay", "--file", str(file_path)]
+    """Build the ed-harness replay CLI command (or ingress_runners when analyzers are enabled)."""
+    if analyzers:
+        cmd = [
+            sys.executable,
+            "-m",
+            "scripts.lib.ingress_runners",
+            "--replay-file",
+            str(file_path),
+        ]
+        for name in analyzers:
+            cmd.extend(["--analyzer", name])
+        if report_dir is not None:
+            cmd.extend(["--report-dir", str(report_dir)])
+    else:
+        cmd = [sys.executable, "-m", "ed_harness.bootstrap.cli", "replay", "--file", str(file_path)]
     if otlp_endpoint:
         cmd.extend(["--otlp", otlp_endpoint])
     if max_events is not None:
@@ -522,6 +543,18 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         default=None,
         help="Comma-separated ingresses or 'all' (telemetry,events,state,rules,monitor)",
     )
+    p_live.add_argument(
+        "--analyzer",
+        action="append",
+        default=[],
+        help="Enable domain analyzer(s) (timing-skew, value-divergence, or 'all')",
+    )
+    p_live.add_argument(
+        "--report-dir",
+        type=Path,
+        default=Path(".local/reports"),
+        help="Directory for analyzer findings and JSON summary snapshots",
+    )
 
     p_replay = sub.add_parser(
         "replay",
@@ -529,14 +562,29 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         help="Replay a saved .jsonl/.jsonl.gz file",
         epilog=(
             "Examples:\n  session.py replay .local/sample_events.jsonl\n"
-            "  session.py replay corpus.jsonl --otel --max-events 100"
+            "  session.py replay corpus.jsonl --analyzer timing-skew --no-otel"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_replay.add_argument("file", type=Path, help="Path to .jsonl or .jsonl.gz corpus")
     p_replay.add_argument("--otel", action="store_true", help="Enable OTLP emission during replay")
+    p_replay.add_argument(
+        "--no-otel", action="store_true", help="Suppress OTLP emission during replay"
+    )
     p_replay.add_argument("--max-events", type=int, default=None, help="Optional event cap")
     p_replay.add_argument("--ingress", default=None, help="Optional source/ingress filter")
+    p_replay.add_argument(
+        "--analyzer",
+        action="append",
+        default=[],
+        help="Enable domain analyzer(s) (timing-skew, value-divergence, or 'all')",
+    )
+    p_replay.add_argument(
+        "--report-dir",
+        type=Path,
+        default=Path(".local/reports"),
+        help="Directory for analyzer findings and JSON summary snapshots",
+    )
 
     p_export = sub.add_parser(
         "export",
@@ -775,7 +823,13 @@ def _dispatch(
         stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         jsonl_path = args.out or (cfg.out_dir / f"session_{stamp}.jsonl")
         sqlite_path = (cfg.out_dir / f"session_{stamp}.db") if cfg.sqlite_enabled else None
-        cmd = build_capture_cmd(cfg, jsonl_path=jsonl_path, sqlite_path=sqlite_path)
+        cmd = build_capture_cmd(
+            cfg,
+            jsonl_path=jsonl_path,
+            sqlite_path=sqlite_path,
+            analyzers=args.analyzer,
+            report_dir=args.report_dir,
+        )
         rc = _run_managed_subprocess(
             cmd,
             mode="live",
@@ -799,13 +853,18 @@ def _dispatch(
             raise FileNotFoundError(
                 f"Replay file not found: {args.file}. Pass a valid .jsonl or .jsonl.gz file."
             )
-        cfg = load_session_config(config_path=args.config, cli_otel=bool(args.otel))
+        cfg = load_session_config(
+            config_path=args.config,
+            cli_otel=False if args.no_otel else bool(args.otel),
+        )
         if cfg.otel_enabled:
             ensure_otel_stack(cfg.compose_file)
         cmd = build_replay_cmd(
             args.file,
             otlp_endpoint=cfg.otel_endpoint if cfg.otel_enabled else None,
             max_events=args.max_events,
+            analyzers=args.analyzer,
+            report_dir=args.report_dir,
         )
         rc = _run_managed_subprocess(
             cmd,

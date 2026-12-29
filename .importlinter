@@ -1,5 +1,6 @@
 [importlinter]
 root_packages =
+    analyzers
     prototypes
     dashboards
     scripts
@@ -13,10 +14,20 @@ modules =
     dashboards
     scripts
 
+[importlinter:contract:analyzers_isolation]
+name = Canonical src/analyzers/ cannot import scripts or prototypes (ADR 0047)
+type = forbidden
+source_modules =
+    analyzers
+forbidden_modules =
+    scripts
+    prototypes
+
 [importlinter:contract:no_legacy_harness_imports]
 name = No active workbench module imports deleted ed_smoke_harness (INV-WB-NO-LEGACY-01)
 type = forbidden
 source_modules =
+    analyzers
     prototypes
     dashboards
     scripts
