@@ -7,7 +7,7 @@ last_updated_at: "2026-12-29"
 
 # RFC 0028: Domain Analyzers, Output Routing, and Session CLI Wiring
 
-* **Status:** Draft
+* **Status:** Accepted (Promoted to `architecture/adr/0047_domain_analyzers_and_session_cli_wiring.md`)
 * **Date:** 2026-12-29
 * **Author:** `@mnaatjes`
 * **References:**
