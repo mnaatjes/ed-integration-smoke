@@ -1,0 +1,526 @@
+{
+  "ed-telemetry": {
+    "exports": [
+      "__version__"
+    ],
+    "exports_count": 1,
+    "has_version_export": true,
+    "factories": [],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": false,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_api_standards.py",
+      "tests/architecture/test_boundaries.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-transport": {
+    "exports": [
+      "AsyncTransportClient",
+      "HttpRequestDTO",
+      "HttpResponseDTO",
+      "ProblemDetailsDTO",
+      "RateLimitConfig",
+      "RateLimitRule",
+      "RawStreamEventDTO",
+      "RetryConfig",
+      "SpoolConfig",
+      "SpoolRecordDTO",
+      "TransportClient",
+      "TransportError",
+      "TransportHttpError",
+      "__version__",
+      "create_async_transport_client",
+      "create_transport_client"
+    ],
+    "exports_count": 16,
+    "has_version_export": true,
+    "factories": [
+      "create_async_transport_client",
+      "create_transport_client"
+    ],
+    "lifecycle": {
+      "has_close": true,
+      "has_aclose": true,
+      "has_ctx_mgr": true,
+      "has_async_ctx_mgr": true,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "client.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-schema": {
+    "exports": [
+      "ContractViolationError",
+      "DomainError",
+      "DomainValidationError",
+      "EndpointContract",
+      "HeaderContract",
+      "HeaderParameterContract",
+      "HealthCheckFailedError",
+      "ParityMismatch",
+      "ParityReport",
+      "SchemaCompilationError",
+      "SchemaDescriptor",
+      "SchemaEngine",
+      "SchemaKey",
+      "SchemaParityError",
+      "SchemaRegistrationError",
+      "SchemaStorageError",
+      "SchemaValidationError",
+      "ValidationResult",
+      "__version__",
+      "create_schema_engine",
+      "derive_class_title",
+      "normalize_module_filename",
+      "sanitize_identifier"
+    ],
+    "exports_count": 23,
+    "has_version_export": true,
+    "factories": [
+      "create_schema_engine"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "schema_engine.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-models": {
+    "exports": [
+      "EliteDomainFacade",
+      "create_domain_facade",
+      "Container",
+      "ShipHull",
+      "ShipModule",
+      "CommodityEntity",
+      "StatusFlags",
+      "StatusFlags2",
+      "StatusTelemetry",
+      "Coordinates3D",
+      "StarBody",
+      "PlanetaryBody",
+      "EngineeringBlueprint",
+      "ExperimentalEffect",
+      "EngineerEntity",
+      "SuitEntity",
+      "SuitWeaponEntity",
+      "JumpCalculationParameters",
+      "JumpCalculationResult",
+      "MinorFactionPresence",
+      "Allegiance",
+      "Government",
+      "FactionState",
+      "TradeDangerousMarketRecord",
+      "format_trade_dangerous",
+      "serialize_coriolis_loadout",
+      "JournalEvent",
+      "parse_journal_event"
+    ],
+    "exports_count": 28,
+    "has_version_export": true,
+    "factories": [
+      "create_domain_facade"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "facade.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py",
+      "tests/unit/test_facade.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-01",
+      "HEXA-TRUTH-06",
+      "HEXA-TRUTH-10",
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-client-core": {
+    "exports": [
+      "FileDeltaEvent",
+      "GameProcessEvent",
+      "HistoricalFrameFilter",
+      "HydratedStream",
+      "RawFrameStreamProtocol",
+      "StreamConfig",
+      "StreamConnectedEvent",
+      "TelemetryAuditEvent",
+      "__version__",
+      "hydrate_frame",
+      "hydrate_journal_event",
+      "hydrate_status",
+      "unwrap_envelope"
+    ],
+    "exports_count": 13,
+    "has_version_export": true,
+    "factories": [],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": []
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": false,
+    "arch_and_facade_tests": [
+      "tests/architecture/__init__.py",
+      "tests/architecture/test_dependencies.py",
+      "tests/architecture/test_facade.py",
+      "tests/architecture/test_import_graph.py",
+      "tests/architecture/test_topology.py",
+      "tests/unit/test_public_facade_ux.py"
+    ],
+    "enforced_invariants_in_tests": [],
+    "has_importlinter_config": false
+  },
+  "ed-event-client": {
+    "exports": [
+      "EliteEventClient",
+      "EventBusClosedError",
+      "EventBusError",
+      "FileDeltaEvent",
+      "GameProcessEvent",
+      "InvalidSubscriptionError",
+      "StreamConfig",
+      "StreamConnectedEvent",
+      "SubscriptionHandle",
+      "TelemetryAuditEvent",
+      "__version__",
+      "create_event_client"
+    ],
+    "exports_count": 12,
+    "has_version_export": true,
+    "factories": [
+      "create_event_client"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": true,
+      "has_subscribe": true,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "elite_event_client.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/__init__.py",
+      "tests/architecture/test_boundaries.py",
+      "tests/architecture/test_ed_models_subscribability.py",
+      "tests/architecture/test_event_bus_invariants.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-state-client": {
+    "exports": [
+      "Container",
+      "EdStateClient",
+      "GameProcessSlice",
+      "GameState",
+      "LocationState",
+      "ShipState",
+      "__version__",
+      "create_state_client"
+    ],
+    "exports_count": 8,
+    "has_version_export": true,
+    "factories": [
+      "create_state_client"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": true,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "state_client.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py",
+      "tests/architecture/test_derivation_invariants.py",
+      "tests/architecture/test_reducer_compiler_invariants.py",
+      "tests/architecture/test_staging_invariants.py",
+      "tests/architecture/test_wheel_isolation.py",
+      "tests/unit/test_state_client_facade.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27",
+      "INV-BND-01",
+      "INV-BND-02",
+      "INV-BND-03",
+      "INV-BND-04",
+      "INV-COMP-01",
+      "INV-COMP-04",
+      "INV-COMP-05",
+      "INV-DET-02",
+      "INV-DET-03",
+      "INV-DET-05",
+      "INV-RED-02",
+      "INV-RED-03",
+      "INV-RED-05",
+      "INV-RED-06",
+      "INV-STG-01",
+      "INV-STG-04",
+      "INV-STG-05",
+      "INV-TOP-01",
+      "INV-TOP-02",
+      "INV-TOP-03",
+      "INV-UNI-03",
+      "INV-UNI-04"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-translator": {
+    "exports": [
+      "EdTranslator",
+      "TranslationError",
+      "__version__",
+      "create_translator"
+    ],
+    "exports_count": 4,
+    "has_version_export": true,
+    "factories": [
+      "create_translator"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "cli_health.py",
+        "translator.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py",
+      "tests/architecture/test_staging_invariants.py",
+      "tests/architecture/test_wheel_isolation.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27",
+      "INV-BND-03",
+      "INV-STG-01",
+      "INV-STG-06",
+      "INV-TOP-02"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-connector": {
+    "exports": [
+      "DEFAULT_PROVIDER_POLICIES",
+      "AsyncEdConnector",
+      "ConnectorError",
+      "ConnectorTimeoutError",
+      "ConnectorValidationError",
+      "EdConnector",
+      "JsonSchemaValidatorAdapter",
+      "OAuthRefreshCredentialAdapter",
+      "ProviderId",
+      "ProviderPolicy",
+      "UnknownProviderError",
+      "__version__",
+      "create_async_connector",
+      "create_connector"
+    ],
+    "exports_count": 14,
+    "has_version_export": true,
+    "factories": [
+      "create_async_connector",
+      "create_connector"
+    ],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": true,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": true,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "async_connector.py",
+        "cli_health.py",
+        "connector.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-harness": {
+    "exports": [
+      "AnalyzerOutput",
+      "AnalyzerSinkAdapter",
+      "BundleCalculatorPort",
+      "BundleExportPort",
+      "DataCategory",
+      "DataSinkPort",
+      "EnvelopeAnalyzerPort",
+      "ExecuteStreamCaptureUseCase",
+      "HarnessEnvelope",
+      "HarnessSupervisor",
+      "IngressPort",
+      "MetricRecord",
+      "MultiHarnessSupervisor",
+      "RawPayload",
+      "create_capture_pipeline",
+      "create_composite_sink",
+      "create_multi_capture_pipeline",
+      "export_corpus_bundle",
+      "iter_envelopes",
+      "open_replay"
+    ],
+    "exports_count": 20,
+    "has_version_export": false,
+    "factories": [
+      "create_capture_pipeline",
+      "create_composite_sink",
+      "create_multi_capture_pipeline",
+      "open_replay"
+    ],
+    "lifecycle": {
+      "has_close": true,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": [
+        "ed_state_client_ingress.py",
+        "ed_telemetry_ingress.py",
+        "event_client_ingress.py",
+        "jsonl_replay_ingress.py"
+      ]
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": true,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_boundaries.py",
+      "tests/architecture/test_harness_invariants.py",
+      "tests/unit/test_bootstrap_facade_and_cli.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "HEXA-TRUTH-27",
+      "INV-HAR-CORE-01",
+      "INV-HAR-PKG-01",
+      "INV-HAR-PROTO-01",
+      "INV-HAR-WHEEL-01",
+      "INV-ING-NORM-01",
+      "INV-RPL-ASSERT-01",
+      "INV-RPL-NO-AD-HOC-01",
+      "INV-RPL-OFFLINE-01",
+      "INV-SMK-MARK-01",
+      "INV-SMK-NO-SECRETS-01"
+    ],
+    "has_importlinter_config": true
+  },
+  "ed-integration-smoke": {
+    "exports": [],
+    "exports_count": 0,
+    "has_version_export": false,
+    "factories": [],
+    "lifecycle": {
+      "has_close": false,
+      "has_aclose": false,
+      "has_ctx_mgr": false,
+      "has_async_ctx_mgr": false,
+      "has_subscribe": false,
+      "has_health": false,
+      "driving_modules": []
+    },
+    "import_linter_contracts": [],
+    "uses_pytest_archon": false,
+    "arch_and_facade_tests": [
+      "tests/architecture/test_workbench_boundaries.py",
+      "tests/architecture/test_workbench_invariants.py"
+    ],
+    "enforced_invariants_in_tests": [
+      "INV-PROTO-ONEWAY-01",
+      "INV-WB-INC-01",
+      "INV-WB-NO-LEGACY-01",
+      "INV-WB-PROTO-01",
+      "INV-WB-SEG-01"
+    ],
+    "has_importlinter_config": true
+  }
+}
