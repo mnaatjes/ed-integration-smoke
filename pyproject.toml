@@ -49,7 +49,7 @@ ed-telemetry = { git = "https://github.com/mnaatjes/ed-telemetry.git", rev = "v1
 ed-monitor = { git = "https://github.com/mnaatjes/ed-monitor.git", tag = "v0.1.0" }
 ed-probes = { git = "https://github.com/mnaatjes/ed-probes.git", branch = "main" }
 ed-rules = { git = "https://github.com/mnaatjes/ed-rules.git", tag = "v0.2.0" }
-ed-harness = { git = "https://github.com/mnaatjes/ed-harness.git", tag = "v0.4.0" }
+ed-harness = { git = "https://github.com/mnaatjes/ed-harness.git", tag = "v0.5.0" }
 
 [dependency-groups]
 dev = [
