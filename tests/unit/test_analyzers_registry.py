@@ -5,14 +5,24 @@ from __future__ import annotations
 import pytest
 from ed_harness import HarnessEnvelope
 
-from analyzers import TimingSkewAnalyzer, ValueDivergenceAnalyzer, build_analyzers, list_analyzers
+from analyzers import (
+    EventCountsAnalyzer,
+    TimingSkewAnalyzer,
+    ValueDivergenceAnalyzer,
+    build_analyzers,
+    list_analyzers,
+)
 
 
 def test_registry_lists_and_builds_canonical_analyzers() -> None:
     """Registry lists canonical names, expands 'all', and rejects unknown names."""
-    assert list_analyzers() == ["timing-skew", "value-divergence"]
+    assert list_analyzers() == ["event-counts", "timing-skew", "value-divergence"]
     all_instances = build_analyzers(["all"])
-    assert [inst.name for inst in all_instances] == ["timing-skew", "value-divergence"]
+    assert [inst.name for inst in all_instances] == [
+        "event-counts",
+        "timing-skew",
+        "value-divergence",
+    ]
 
     single = build_analyzers(["timing-skew,value-divergence"])
     assert len(single) == 2
@@ -108,3 +118,38 @@ def test_value_divergence_analyzer_scores_matches_and_conflicts() -> None:
     assert "property_confluence_agreement_score" in names
     assert len(out_conflict.findings) == 2
     assert analyzer.summary()["pairs"]["ship_type:ed-telemetry->ed-event-client"]["matches"] == 1
+
+
+def test_wrapped_telemetry_journal_and_event_counts_analyzer() -> None:
+    """Wrapped telemetry.journal unwraps cleanly and EventCountsAnalyzer counts all categories."""
+    skew = TimingSkewAnalyzer()
+    counts = EventCountsAnalyzer(milestone_interval=2)
+
+    wrapped = HarnessEnvelope(
+        category="raw_telemetry",
+        topic="telemetry.journal",
+        timestamp_ns=1_000_000_000,
+        source="ed-telemetry",
+        payload={"payload": '{"event": "FSDJump", "StarSystem": "Arara"}\r\n'},
+    )
+    hydrated = HarnessEnvelope(
+        category="hydrated_model",
+        topic="FSDJump",
+        timestamp_ns=1_050_000_000,
+        source="ed-event-client",
+        payload={"StarSystem": "Arara"},
+    )
+
+    skew.process(wrapped)
+    out = skew.process(hydrated)
+    assert len(out.metrics) == 1
+    assert out.metrics[0].value == pytest.approx(50.0)
+
+    c1 = counts.process(wrapped)
+    c2 = counts.process(hydrated)
+    c3 = counts.process(wrapped)
+    assert c1.findings[0]["event"] == "new_source_topic"
+    assert c2.findings[0]["event"] == "new_source_topic"
+    assert c3.findings == []
+    assert counts.summary()["total"] == 3
+    assert counts.summary()["by_category"] == {"hydrated_model": 1, "raw_telemetry": 2}
