@@ -45,9 +45,10 @@ flowchart LR
         SQLITE["SqliteSinkAdapter<br/>session_&lt;ts&gt;.db"]
     end
 
-    subgraph ROUTE_B["ROUTE_B: Analyzer Outputs (.local/reports/ &amp; OTLP)"]
+    subgraph ROUTE_B["ROUTE_B: Real-Time Analyzer Outputs (.local/reports/ &amp; OTLP)"]
         ASINK["AnalyzerSinkAdapter<br/>(Domain Analyzers)"]
-        REP["JSON Summary Report<br/>.local/reports/&lt;regime&gt;_&lt;ts&gt;_&lt;analyzer&gt;.json"]
+        FIND["Descriptive Findings Stream<br/>.local/reports/&lt;regime&gt;_&lt;ts&gt;_&lt;analyzer&gt;_findings.jsonl"]
+        SNAP["Summary Snapshot (flush/close)<br/>.local/reports/&lt;regime&gt;_&lt;ts&gt;_&lt;analyzer&gt;.json"]
         OTLP["OtlpSinkAdapter<br/>(regime='live'|'replay' tag)"]
         GRAF["Prometheus / Grafana"]
     end
@@ -55,8 +56,9 @@ flowchart LR
     COMP --> JSONL
     COMP --> SQLITE
     COMP --> ASINK
-    ASINK -->|"summary()"| REP
-    ASINK -->|"MetricRecordDTO"| OTLP
+    ASINK -->|"write() live findings"| FIND
+    ASINK -->|"flush() / close() summary()"| SNAP
+    ASINK -->|"write() MetricRecordDTO"| OTLP
     OTLP --> GRAF
 ```
 
@@ -67,15 +69,15 @@ flowchart LR
 | Analyzer Output Type | Carrier / Format | Destination | Governing Invariant |
 | :--- | :--- | :--- | :--- |
 | **Quantitative time-series** (e.g., delta ms, agreement ratio, conflict counters) | `HarnessEnvelope(category="observability_metric", payload=MetricRecordDTO)` | Reuse `ed-harness`'s `OtlpSinkAdapter` (Prometheus/Grafana) tagged with `regime="live" \| "replay"`, or omit via `--no-otel` | `INV-PORT-OTLP-SCOPE-01` |
-| **Structured session summaries** (e.g., per-property reliability tables, divergence examples) | `dict[str, Any]` from `analyzer.summary()` | CLI stdout (`rich` / `--json`) and `.local/reports/<regime>_<ts>_<analyzer>.json` | `INV-PORT-OTLP-SCOPE-01`, `INV-SNK-SQLITE-01`, ADR 0046 |
-| **Streaming analyzer metrics on disk** (optional) | `ObservabilityEnvelope` | Separate `JsonlSinkAdapter` under `.local/reports/` (never `.local/captures/session_<ts>.jsonl`) | `INV-SNK-APPEND-01`, ADR 0046 |
+| **Real-time descriptive findings** (e.g., individual divergence or skew events) | JSON lines (`output.findings`) | `.local/reports/<regime>_<ts>_<analyzer>_findings.jsonl` (appended live on `write()`/`flush()`, tail-able mid-run) | `INV-SNK-APPEND-01`, ADR 0046 |
+| **Tabular summary snapshots** (e.g., per-property reliability tables) | `dict[str, Any]` from `analyzer.summary()` | CLI stdout (`rich` / `--json`) and `.local/reports/<regime>_<ts>_<analyzer>.json` (updated on periodic `flush()` checkpoints and final `close()`) | `INV-PORT-OTLP-SCOPE-01`, `INV-SNK-SQLITE-01`, ADR 0046 |
 | **Portable Stage 2 bundle artifacts** (post-run) | `BundleCalculatorPort` JSON artifact | `export_corpus_bundle(..., calculators=[...])` | `INV-EGR-STAGE2-01` |
 
 **Hard Rules:**
 
 1. Analyzers **never** send unstructured text, raw payloads, or summary dicts into `OtlpSinkAdapter`, and **never** write high-frequency `MetricRecordDTO` streams into `SqliteSinkAdapter` (`INV-SNK-SQLITE-01`).
-2. `ROUTE_B` analyzer files **never** share `.local/captures/session_<ts>.jsonl` or `.db` with `ROUTE_A` captures.
-3. Replay runs **never** pollute live outputs: reports use `<regime>_<ts>_<analyzer>.json` prefixes (`live_*` vs. `replay_*`), and OTLP metrics carry `regime="live" | "replay"` (or are suppressed via `--no-otel`).
+2. `ROUTE_B` analyzer files (`*_findings.jsonl` and `*.json`) **never** share `.local/captures/session_<ts>.jsonl` or `.db` with `ROUTE_A` captures.
+3. Replay runs **never** pollute live outputs: reports use `<regime>_<ts>_<analyzer>` prefixes (`live_*` vs. `replay_*`), and OTLP metrics carry `regime="live" | "replay"` (or are suppressed via `--no-otel`).
 
 ---
 
@@ -87,5 +89,5 @@ flowchart LR
    * `--report-dir <path>` (default `.local/reports/`).
    * `--no-otel` on `replay` to suppress OTLP emission when running offline analysis.
 3. **Runner wiring (`scripts/lib/ingress_runners.py`):**
-   * Construct `AnalyzerSinkAdapter(analyzers=..., observability_sink=otlp_sink, report_dir=...)` and append it to `domain_sinks` in `CompositeSinkAdapter`.
+   * Construct `AnalyzerSinkAdapter(analyzers=..., observability_sink=otlp_sink, report_dir=...)` with periodic `flush()` checkpoints so `.json` summaries stay current during live runs while `*_findings.jsonl` streams immediately on `write()`.
    * Preserve per-sink fault isolation (`INV-PORT-FAILSAFE-01`) so analyzer errors never drop domain captures.
