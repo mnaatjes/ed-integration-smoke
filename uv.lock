@@ -308,8 +308,15 @@ dependencies = [
 
 [[package]]
 name = "ed-harness"
-version = "0.7.0"
-source = { git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.7.0#06146f5a2dc4242d96223b17d55f53322dcc69ef" }
+version = "0.8.0"
+source = { git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.0#cf33825dea84122d76439b0df0e8cd7a964a5d34" }
+
+[package.optional-dependencies]
+otel = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp" },
+    { name = "opentelemetry-sdk" },
+]
 
 [[package]]
 name = "ed-integration-smoke"
@@ -319,12 +326,9 @@ dependencies = [
     { name = "duckdb" },
     { name = "ed-client-core" },
     { name = "ed-event-client" },
-    { name = "ed-harness" },
+    { name = "ed-harness", extra = ["otel"] },
     { name = "ed-models" },
-    { name = "ed-monitor", extra = ["otel"] },
-    { name = "ed-probes" },
     { name = "ed-resolver" },
-    { name = "ed-rules" },
     { name = "ed-schema" },
     { name = "ed-state-client" },
     { name = "ed-telemetry" },
@@ -353,14 +357,11 @@ requires-dist = [
     { name = "duckdb", specifier = ">=1.1.0" },
     { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?rev=v0.2.0" },
     { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?rev=v0.2.0" },
-    { name = "ed-harness", git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.7.0" },
+    { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.0" },
     { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?rev=v0.2.1" },
-    { name = "ed-monitor", extras = ["otel"], git = "https://github.com/mnaatjes/ed-monitor.git?tag=v0.1.0" },
-    { name = "ed-probes", git = "https://github.com/mnaatjes/ed-probes.git?branch=main" },
     { name = "ed-resolver", git = "https://github.com/mnaatjes/ed-resolver.git?tag=v0.2.0" },
-    { name = "ed-rules", git = "https://github.com/mnaatjes/ed-rules.git?tag=v0.2.0" },
     { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0" },
-    { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?rev=v0.5.0" },
+    { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.6.0" },
     { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?rev=v1.2.2" },
     { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.1" },
     { name = "ed-ui-cli", git = "https://github.com/mnaatjes/ed-ui.git?subdirectory=python%2Fed_ui_cli&tag=v0.3.0" },
@@ -388,26 +389,6 @@ version = "0.2.1"
 source = { git = "https://github.com/mnaatjes/ed-models.git?rev=v0.2.1#a2daf9a1018070bce6d3de8a221f15e912947423" }
 
 [[package]]
-name = "ed-monitor"
-version = "0.1.0"
-source = { git = "https://github.com/mnaatjes/ed-monitor.git?tag=v0.1.0#adc85bb9ef4ef2088b6b61d5344d4d907abde25f" }
-
-[package.optional-dependencies]
-otel = [
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp" },
-    { name = "opentelemetry-sdk" },
-]
-
-[[package]]
-name = "ed-probes"
-version = "0.1.0"
-source = { git = "https://github.com/mnaatjes/ed-probes.git?branch=main#695b8c5769836a8d0c92c4b745ea6d8955572df0" }
-dependencies = [
-    { name = "ed-monitor" },
-]
-
-[[package]]
 name = "ed-resolver"
 version = "0.2.0"
 source = { git = "https://github.com/mnaatjes/ed-resolver.git?tag=v0.2.0#9adfcde780df73638d6e7775f39e000dcb2e9be9" }
@@ -416,22 +397,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "ed-rules"
-version = "0.2.0"
-source = { git = "https://github.com/mnaatjes/ed-rules.git?tag=v0.2.0#0c6aa65e453be5384db2692383de95e7013c14a3" }
-
-[[package]]
 name = "ed-schema"
 version = "1.1.0"
 source = { git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0#74b2d9a5165cea5217712f4cf6444e8eafd84869" }
 
 [[package]]
 name = "ed-state-client"
-version = "0.5.0"
-source = { git = "https://github.com/mnaatjes/ed-state-client.git?rev=v0.5.0#f557acaacb41c91c6a49e4775b769e9b0977ea49" }
+version = "0.6.0"
+source = { git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.6.0#80580e818b4cbd14aa9e0cae9cd92b0e33a5f8e7" }
 dependencies = [
     { name = "ed-models" },
-    { name = "ed-rules" },
 ]
 
 [[package]]

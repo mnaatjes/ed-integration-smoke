@@ -6,8 +6,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Any
 
-from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope
-from ed_monitor import MetricRecord
+from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope, MetricRecord
 
 from analyzers._property_extract import (
     extract_canonical_properties,
