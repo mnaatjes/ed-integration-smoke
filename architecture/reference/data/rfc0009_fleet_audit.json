@@ -11,9 +11,6 @@
       "ed-client-core",
       "ed-event-client",
       "ed-state-client",
-      "ed-ui-core",
-      "ed-ui-tk",
-      "ed-ui-cli",
       "ed-translator",
       "ed-connector",
       "ed-harness"
@@ -342,48 +339,6 @@
         "commands": [],
         "notes": "Main package has cli_health.py stub only; 8 internal maintainer CLIs under tools/*.",
         "completion": "N/A (main library) / Complete (tools/*)"
-      },
-      "mcp": {
-        "present": false,
-        "details": []
-      }
-    },
-    "ed-ui": {
-      "version": "0.3.0",
-      "role": "UI Monorepo (ed-ui-core, ed-ui-tk, ed-ui-cli)",
-      "in_diagram_3_1": true,
-      "facade": {
-        "complete": false,
-        "exports": {
-          "ed-ui-core": null,
-          "ed-ui-tk": null,
-          "ed-ui-cli": [
-            "CASSETTE_FUTURISM_THEME",
-            "DEFAULT_THEME",
-            "PHOSPHOR_GREEN_THEME",
-            "UiTheme",
-            "get_theme",
-            "list_themes",
-            "register_theme"
-          ]
-        },
-        "gaps": [
-          "ed-ui-core and ed-ui-tk __init__.py files are 5-line stubs with __all__=None (no re-exported domain types, ports, or widget factories)."
-        ]
-      },
-      "agent_llm": {
-        "files": [],
-        "has_agents_dir": false,
-        "has_skills": false,
-        "status": "None (0 agent/LLM files)"
-      },
-      "cli": {
-        "should_have_cli": false,
-        "entry_points": {},
-        "framework": null,
-        "commands": [],
-        "notes": "ed-ui-cli is a CLI theme/formatting library (not an executable CLI).",
-        "completion": "N/A (library)"
       },
       "mcp": {
         "present": false,
