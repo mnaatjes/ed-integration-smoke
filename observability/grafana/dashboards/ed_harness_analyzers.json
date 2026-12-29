@@ -101,6 +101,30 @@
           "legendFormat": "{{source}}"
         }
       ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Sequence / Cadence Latency (ms)",
+      "description": "Inter-event cadence delta (ms) per (source, topic) from SequenceLatencyAnalyzer.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "avg by (source) (analyzer_sequence_latency_ms)",
+          "legendFormat": "{{source}}"
+        }
+      ]
     }
   ]
 }

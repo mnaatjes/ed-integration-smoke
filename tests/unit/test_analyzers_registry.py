@@ -7,6 +7,7 @@ from ed_harness import HarnessEnvelope
 
 from analyzers import (
     EventCountsAnalyzer,
+    SequenceLatencyAnalyzer,
     TimingSkewAnalyzer,
     ValueDivergenceAnalyzer,
     build_analyzers,
@@ -16,13 +17,10 @@ from analyzers import (
 
 def test_registry_lists_and_builds_canonical_analyzers() -> None:
     """Registry lists canonical names, expands 'all', and rejects unknown names."""
-    assert list_analyzers() == ["event-counts", "timing-skew", "value-divergence"]
+    expected = ["event-counts", "sequence-latency", "timing-skew", "value-divergence"]
+    assert list_analyzers() == expected
     all_instances = build_analyzers(["all"])
-    assert [inst.name for inst in all_instances] == [
-        "event-counts",
-        "timing-skew",
-        "value-divergence",
-    ]
+    assert [inst.name for inst in all_instances] == expected
 
     single = build_analyzers(["timing-skew,value-divergence"])
     assert len(single) == 2
@@ -157,3 +155,57 @@ def test_wrapped_telemetry_journal_and_event_counts_analyzer() -> None:
     assert c3.findings == []
     assert counts.summary()["total"] == 3
     assert counts.summary()["by_category"] == {"hydrated_model": 1, "raw_telemetry": 2}
+
+
+def test_sequence_latency_analyzer_computes_stats_and_spikes() -> None:
+    """SequenceLatencyAnalyzer tracks inter-event deltas, p95_ms, and latency spikes."""
+    seq = SequenceLatencyAnalyzer(spike_threshold_ms=500.0)
+    t0 = 1_000_000_000
+
+    out1 = seq.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=t0,
+            source="ed-state-client",
+            payload={"sequence": 1},
+        )
+    )
+    assert out1.metrics == ()
+
+    out2 = seq.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=t0 + 100_000_000,  # +100ms
+            source="ed-state-client",
+            payload={"sequence": 2},
+        )
+    )
+    assert len(out2.metrics) == 1
+    assert out2.metrics[0].name == "analyzer_sequence_latency_ms"
+    assert out2.metrics[0].value == pytest.approx(100.0)
+    assert out2.findings == []
+
+    out3 = seq.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=t0 + 700_000_000,  # +600ms -> spike
+            source="ed-state-client",
+            payload={"sequence": 3},
+        )
+    )
+    assert len(out3.findings) == 1
+    assert out3.findings[0]["event"] == "latency_spike"
+    assert out3.findings[0]["sequence"] == 3
+
+    stats = seq.summary()["streams"]["ed-state-client:game_state"]
+    assert stats == {
+        "intervals": 2,
+        "min_ms": 100.0,
+        "avg_ms": 350.0,
+        "p95_ms": 600.0,
+        "max_ms": 600.0,
+        "spikes": 1,
+    }
