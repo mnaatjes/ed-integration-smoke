@@ -6,8 +6,13 @@ import pytest
 from ed_harness import HarnessEnvelope
 
 from analyzers import (
+    EddnContextReadinessAnalyzer,
     EventCountsAnalyzer,
+    FileDeltaCadenceAnalyzer,
+    HydrationCoverageAnalyzer,
     SequenceLatencyAnalyzer,
+    StateTransitionAuditAnalyzer,
+    StatusJournalDriftAnalyzer,
     TimingSkewAnalyzer,
     ValueDivergenceAnalyzer,
     build_analyzers,
@@ -17,7 +22,17 @@ from analyzers import (
 
 def test_registry_lists_and_builds_canonical_analyzers() -> None:
     """Registry lists canonical names, expands 'all', and rejects unknown names."""
-    expected = ["event-counts", "sequence-latency", "timing-skew", "value-divergence"]
+    expected = [
+        "eddn-context-readiness",
+        "event-counts",
+        "file-delta-cadence",
+        "hydration-coverage",
+        "sequence-latency",
+        "state-transition-audit",
+        "status-journal-drift",
+        "timing-skew",
+        "value-divergence",
+    ]
     assert list_analyzers() == expected
     all_instances = build_analyzers(["all"])
     assert [inst.name for inst in all_instances] == expected
@@ -209,3 +224,173 @@ def test_sequence_latency_analyzer_computes_stats_and_spikes() -> None:
         "max_ms": 600.0,
         "spikes": 1,
     }
+
+
+def test_hydration_coverage_analyzer_tracks_missing_events() -> None:
+    """HydrationCoverageAnalyzer compares telemetry.journal events to ed-event-client."""
+    analyzer = HydrationCoverageAnalyzer()
+    analyzer.process(
+        HarnessEnvelope(
+            category="raw_telemetry",
+            topic="telemetry.journal",
+            timestamp_ns=1_000_000,
+            source="ed-telemetry",
+            payload={"payload": '{"event":"FSDJump","StarSystem":"Sol"}\r\n'},
+        )
+    )
+    analyzer.process(
+        HarnessEnvelope(
+            category="raw_telemetry",
+            topic="telemetry.journal",
+            timestamp_ns=2_000_000,
+            source="ed-telemetry",
+            payload={"payload": '{"event":"Music","MusicTrack":"NoTrack"}\r\n'},
+        )
+    )
+    out = analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="FSDJump",
+            timestamp_ns=3_000_000,
+            source="ed-event-client",
+            payload={"event": "FSDJump"},
+        )
+    )
+    assert out.metrics[0].name == "analyzer_hydration_coverage_ratio"
+    assert out.metrics[0].value == pytest.approx(0.5)
+    flushed = analyzer.flush()
+    assert len(flushed.findings) == 1
+    assert flushed.findings[0]["journal_event"] == "Music"
+    assert analyzer.summary()["unhydrated_by_event"] == {"Music": 1}
+
+
+def test_status_journal_drift_analyzer_detects_docked_mismatch() -> None:
+    """StatusJournalDriftAnalyzer flags docked mismatches exceeding drift_threshold_ms."""
+    analyzer = StatusJournalDriftAnalyzer(drift_threshold_ms=500.0)
+    analyzer.process(
+        HarnessEnvelope(
+            category="raw_telemetry",
+            topic="telemetry.status",
+            timestamp_ns=1_000_000_000,
+            source="ed-telemetry",
+            payload={"payload": '{"event":"Status","Flags":1}'},
+        )
+    )
+    out = analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=2_000_000_000,
+            source="ed-state-client",
+            payload={"location": {"docked": False}},
+        )
+    )
+    assert len(out.findings) == 1
+    assert out.findings[0]["event"] == "docked_state_drift"
+    assert analyzer.summary()["drift_events"] == 1
+
+
+def test_state_transition_audit_analyzer_catches_invariants() -> None:
+    """StateTransitionAuditAnalyzer catches sequence, station, and jump invariants."""
+    analyzer = StateTransitionAuditAnalyzer(jump_grace_ms=1000.0)
+    analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=1_000_000_000,
+            source="ed-state-client",
+            payload={"sequence": 5, "location": {"docked": False, "star_system": "Sol"}},
+        )
+    )
+    out = analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=5_000_000_000,
+            source="ed-state-client",
+            payload={
+                "sequence": 4,
+                "location": {
+                    "docked": True,
+                    "station_name": None,
+                    "market_id": None,
+                    "star_system": "Achenar",
+                },
+            },
+        )
+    )
+    rules = {f["rule"] for f in out.findings}
+    assert rules == {"sequence_regression", "docked_without_station", "unexplained_system_jump"}
+    assert analyzer.summary()["violations_total"] == 3
+
+
+def test_file_delta_cadence_analyzer_measures_lag() -> None:
+    """FileDeltaCadenceAnalyzer measures lag between journal trigger and file_delta."""
+    analyzer = FileDeltaCadenceAnalyzer(spike_threshold_ms=500.0)
+    analyzer.process(
+        HarnessEnvelope(
+            category="raw_telemetry",
+            topic="telemetry.journal",
+            timestamp_ns=1_000_000_000,
+            source="ed-telemetry",
+            payload={"payload": '{"event":"Market"}\r\n'},
+        )
+    )
+    out = analyzer.process(
+        HarnessEnvelope(
+            category="raw_telemetry",
+            topic="telemetry.file_delta",
+            timestamp_ns=1_250_000_000,
+            source="ed-telemetry",
+            payload={"action": "modified", "target": "Market.json"},
+        )
+    )
+    assert len(out.metrics) == 1
+    assert out.metrics[0].name == "analyzer_file_delta_lag_ms"
+    assert out.metrics[0].value == pytest.approx(250.0)
+    assert analyzer.summary()["matched_count"] == 1
+
+
+def test_eddn_context_readiness_analyzer_scores_completeness() -> None:
+    """EddnContextReadinessAnalyzer scores complete vs incomplete EDDN-eligible events."""
+    analyzer = EddnContextReadinessAnalyzer()
+    out_missing = analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="Scan",
+            timestamp_ns=1_000_000_000,
+            source="ed-event-client",
+            payload={"BodyName": "Sol 1"},
+        )
+    )
+    assert len(out_missing.findings) == 1
+    assert set(out_missing.findings[0]["missing_fields"]) == {
+        "star_system",
+        "system_address",
+        "ship_type",
+    }
+
+    analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="game_state",
+            timestamp_ns=2_000_000_000,
+            source="ed-state-client",
+            payload={
+                "location": {"star_system": "Sol", "system_address": 10477373803},
+                "ship": {"ship_type": "krait_mkii"},
+            },
+        )
+    )
+    out_ready = analyzer.process(
+        HarnessEnvelope(
+            category="hydrated_model",
+            topic="Docked",
+            timestamp_ns=3_000_000_000,
+            source="ed-event-client",
+            payload={"StationName": "Abraham Lincoln"},
+        )
+    )
+    assert out_ready.findings == []
+    assert analyzer.summary()["readiness_ratio"] == pytest.approx(0.5)
+
