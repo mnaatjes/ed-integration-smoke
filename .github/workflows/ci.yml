@@ -43,3 +43,6 @@ jobs:
 
       - name: Run Offline Pytest Suite
         run: .venv/bin/pytest -m "not smoke"
+
+      - name: Run Fleet Facade Audit (Warning Mode)
+        run: .venv/bin/python scripts/audit_facades.py
