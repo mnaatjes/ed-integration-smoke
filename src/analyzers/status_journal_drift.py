@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope
-from ed_monitor import MetricRecord
+from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope, MetricRecord
 
 from analyzers._property_extract import _lookup_dotted, _unwrap_payload
 

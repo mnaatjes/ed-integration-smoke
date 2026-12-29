@@ -6,8 +6,7 @@ import math
 from collections import defaultdict
 from typing import Any
 
-from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope
-from ed_monitor import MetricRecord
+from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope, MetricRecord
 
 
 def _percentile_95(sorted_vals: list[float]) -> float:

@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope
-from ed_monitor import MetricRecord
+from ed_harness import AnalyzerOutput, DataCategory, HarnessEnvelope, MetricRecord
 
 
 class EventCountsAnalyzer:

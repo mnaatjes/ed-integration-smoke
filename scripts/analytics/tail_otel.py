@@ -28,8 +28,8 @@ def main() -> int:
 
     console.print(
         Panel(
-            f"Config: {CONFIG_PATH}\nEndpoints: gRPC :4317 | HTTP :4318\nScope: ed_monitor",
-            title="ed-monitor OTLP Collector Tailer",
+            f"Config: {CONFIG_PATH}\nEndpoints: gRPC :4317 | HTTP :4318\nScope: ed_harness",
+            title="ed-harness OTLP Collector Tailer",
             border_style="cyan",
         )
     )
@@ -73,7 +73,7 @@ def main() -> int:
             elif m := _VAL_RE.match(line):
                 val = m.group(1)
                 ts = datetime.now(tz=UTC).strftime("%H:%M:%S")
-                src = cur_src or "ed_monitor"
+                src = cur_src or "ed_harness"
                 name = cur_name or "metric"
                 console.print(f"[dim]{ts}[/dim] [cyan][OTLP][/cyan] {src} {name}={val}")
     finally:
