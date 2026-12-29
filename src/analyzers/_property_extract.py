@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,7 +24,7 @@ DEFAULT_PROPERTY_SPECS: tuple[PropertySpec, ...] = (
         window_ms=2000.0,
         source_paths={
             "ed-telemetry": ("Ship",),
-            "ed-event-client": ("ship", "ship_type"),
+            "ed-event-client": ("Ship", "ship", "ship_type"),
             "ed-state-client": ("ship.ship_type",),
         },
     ),
@@ -32,7 +33,7 @@ DEFAULT_PROPERTY_SPECS: tuple[PropertySpec, ...] = (
         window_ms=2000.0,
         source_paths={
             "ed-telemetry": ("StarSystem",),
-            "ed-event-client": ("star_system",),
+            "ed-event-client": ("StarSystem", "star_system"),
             "ed-state-client": ("location.star_system",),
         },
     ),
@@ -41,11 +42,25 @@ DEFAULT_PROPERTY_SPECS: tuple[PropertySpec, ...] = (
         window_ms=2000.0,
         source_paths={
             "ed-telemetry": ("Docked",),
-            "ed-event-client": ("docked",),
+            "ed-event-client": ("Docked", "docked"),
             "ed-state-client": ("location.docked",),
         },
     ),
 )
+
+
+def _unwrap_payload(payload: Any) -> Any:
+    """Unwrap stringified inner JSON in ed-telemetry telemetry.journal envelopes."""
+    if isinstance(payload, dict) and isinstance(payload.get("payload"), str):
+        raw = payload["payload"].strip()
+        if raw.startswith("{"):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                return payload
+    return payload
 
 
 def _lookup_dotted(obj: Any, dotted_path: str) -> Any:
@@ -74,11 +89,12 @@ def extract_canonical_properties(
     specs: tuple[PropertySpec, ...] = DEFAULT_PROPERTY_SPECS,
 ) -> list[tuple[PropertySpec, Any]]:
     """Extract all mapped canonical (PropertySpec, value) pairs present in envelope.payload."""
+    root = _unwrap_payload(envelope.payload)
     extracted: list[tuple[PropertySpec, Any]] = []
     for spec in specs:
         paths = spec.source_paths.get(envelope.source, ())
         for path in paths:
-            val = _lookup_dotted(envelope.payload, path)
+            val = _lookup_dotted(root, path)
             if val is not None:
                 extracted.append((spec, val))
                 break
