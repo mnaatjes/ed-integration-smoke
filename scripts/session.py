@@ -385,6 +385,26 @@ def build_capture_cmd(
     return cmd
 
 
+def parse_replay_speed(raw: str | None) -> float | None:
+    """Parse --speed value ('max'/'fast' -> None, 'realtime' -> 1.0, or positive float)."""
+    if raw is None:
+        return None
+    token = raw.strip().lower()
+    if token in ("", "max", "fast"):
+        return None
+    if token == "realtime":
+        return 1.0
+    try:
+        val = float(token)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid --speed {raw!r}; expected 'max', 'realtime', or a positive number."
+        ) from exc
+    if val <= 0:
+        raise ValueError(f"Invalid --speed {raw!r}; multiplier must be > 0.")
+    return val
+
+
 def build_replay_cmd(
     file_path: Path,
     *,
@@ -392,6 +412,8 @@ def build_replay_cmd(
     max_events: int | None = None,
     analyzers: Sequence[str] = (),
     report_dir: Path | None = None,
+    speed: float | None = None,
+    max_gap_s: float | None = None,
 ) -> list[str]:
     """Build the ed-harness replay CLI command (or ingress_runners when analyzers are enabled)."""
     if analyzers:
@@ -412,6 +434,10 @@ def build_replay_cmd(
         cmd.extend(["--otlp", otlp_endpoint])
     if max_events is not None:
         cmd.extend(["--max-events", str(max_events)])
+    if speed is not None:
+        cmd.extend(["--speed", str(speed)])
+    if max_gap_s is not None:
+        cmd.extend(["--max-gap", str(max_gap_s)])
     return cmd
 
 
@@ -584,6 +610,17 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         type=Path,
         default=Path(".local/reports"),
         help="Directory for analyzer findings and JSON summary snapshots",
+    )
+    p_replay.add_argument(
+        "--speed",
+        default="max",
+        help="Playback speed ('max'/'fast'=instant, 'realtime'=1.0, or float multiplier like 10.0)",
+    )
+    p_replay.add_argument(
+        "--max-gap",
+        type=float,
+        default=None,
+        help="Optional max sleep gap in seconds when --speed is paced",
     )
 
     p_export = sub.add_parser(
@@ -865,6 +902,8 @@ def _dispatch(
             max_events=args.max_events,
             analyzers=args.analyzer,
             report_dir=args.report_dir,
+            speed=parse_replay_speed(args.speed),
+            max_gap_s=args.max_gap,
         )
         rc = _run_managed_subprocess(
             cmd,
