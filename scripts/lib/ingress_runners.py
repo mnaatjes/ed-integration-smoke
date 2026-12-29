@@ -20,6 +20,13 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from ed_harness import (  # noqa: E402
+    AnalyzerSinkAdapter,
+    DataSinkPort,
+    create_capture_pipeline,
+    create_composite_sink,
+    open_replay,
+)
 from ed_harness.adapters.driven.composite_sink import CompositeSinkAdapter  # noqa: E402
 from ed_harness.adapters.driven.jsonl_sink import JsonlSinkAdapter  # noqa: E402
 from ed_harness.adapters.driven.otlp_sink import OtlpSinkAdapter  # noqa: E402
@@ -28,8 +35,8 @@ from ed_harness.adapters.driving.ed_telemetry_ingress import (  # noqa: E402
     EdTelemetryHttpIngressAdapter,
     stream_telemetry_sse,
 )
-from ed_harness.core.ports.driven.sink_port import DataSinkPort  # noqa: E402
 
+from analyzers import build_analyzers  # noqa: E402
 from scripts.lib.ui import create_console, status_badge  # noqa: E402
 
 INGRESS_KEYS: tuple[str, ...] = ("telemetry", "events", "state", "rules", "monitor")
@@ -216,17 +223,24 @@ async def run_multi_ingress(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ingress_runners")
-    parser.add_argument("--url", required=True)
+    parser.add_argument("--url", default=None)
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--sqlite", type=Path, default=None)
     parser.add_argument("--otlp", default=None)
     parser.add_argument("--ingress", default="telemetry")
+    parser.add_argument("--replay-file", type=Path, default=None)
+    parser.add_argument("--max-events", type=int, default=None)
+    parser.add_argument("--analyzer", action="append", default=[])
+    parser.add_argument("--report-dir", type=Path, default=Path(".local/reports"))
     args = parser.parse_args(argv)
 
-    ingresses = parse_ingress_arg(args.ingress)
+    if args.replay_file is None and not args.url:
+        parser.error("--url is required unless --replay-file is provided.")
+
     domain_sinks: list[DataSinkPort[Any]] = []
     obs_sinks: list[DataSinkPort[Any]] = []
+    otlp_sink: OtlpSinkAdapter | None = None
     if args.out is not None:
         j_sink = JsonlSinkAdapter(args.out)
         domain_sinks.append(j_sink)
@@ -234,18 +248,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.sqlite is not None:
         domain_sinks.append(SqliteSinkAdapter(args.sqlite))
     if args.otlp is not None:
-        obs_sinks.append(OtlpSinkAdapter(endpoint=args.otlp))
+        otlp_sink = OtlpSinkAdapter(endpoint=args.otlp)
+        obs_sinks.append(otlp_sink)
 
-    sink = CompositeSinkAdapter(domain_sinks=domain_sinks, observability_sinks=obs_sinks)
-    try:
-        count = asyncio.run(
-            run_multi_ingress(
-                ingresses=ingresses,
-                base_url=args.url,
-                api_key=args.api_key,
-                sink=sink,
+    if args.analyzer:
+        resolved_analyzers = build_analyzers(args.analyzer)
+        regime = "replay" if args.replay_file is not None else "live"
+        domain_sinks.append(
+            AnalyzerSinkAdapter(
+                resolved_analyzers,
+                observability_sink=otlp_sink,
+                report_dir=args.report_dir,
+                regime=regime,
+                flush_interval_events=50,
             )
         )
+
+    sink = create_composite_sink(domain_sinks=domain_sinks, observability_sinks=obs_sinks)
+    try:
+        if args.replay_file is not None:
+            replay_ingress = open_replay(args.replay_file)
+            count = create_capture_pipeline(
+                replay_ingress,
+                sink,
+                max_events=args.max_events,
+            ).start()
+        else:
+            ingresses = parse_ingress_arg(args.ingress)
+            count = asyncio.run(
+                run_multi_ingress(
+                    ingresses=ingresses,
+                    base_url=str(args.url),
+                    api_key=args.api_key,
+                    sink=sink,
+                )
+            )
     except KeyboardInterrupt:
         return 0
     print(f"processed={count}")

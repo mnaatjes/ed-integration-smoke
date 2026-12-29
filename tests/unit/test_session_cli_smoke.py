@@ -72,3 +72,47 @@ def test_session_cli_tail_sink_plain_from_tmp_jsonl(tmp_path: Path) -> None:
     assert "[RAW]" in proc.stdout
     assert "FSDJump" in proc.stdout
     assert "StarSystem=Sol" in proc.stdout
+
+
+def test_session_cli_replay_with_analyzer_no_otel(tmp_path: Path) -> None:
+    """session.py replay --analyzer timing-skew --no-otel writes findings and snapshot."""
+    capture = tmp_path / "corpus.jsonl"
+    report_dir = tmp_path / "reports"
+    records = [
+        {
+            "category": "raw_telemetry",
+            "topic": "FSDJump",
+            "timestamp_ns": 1_000_000_000,
+            "source": "ed-telemetry",
+            "payload": {"StarSystem": "Sol"},
+        },
+        {
+            "category": "hydrated_model",
+            "topic": "FSDJump",
+            "timestamp_ns": 1_100_000_000,
+            "source": "ed-event-client",
+            "payload": {"star_system": "Sol"},
+        },
+    ]
+    capture.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+
+    proc = _run_cli(
+        "scripts/session.py",
+        "--plain",
+        "replay",
+        str(capture),
+        "--analyzer",
+        "timing-skew",
+        "--no-otel",
+        "--report-dir",
+        str(report_dir),
+    )
+    assert proc.returncode == 0, proc.stderr
+    findings = list(report_dir.glob("replay_*_timing-skew_findings.jsonl"))
+    snapshots = list(report_dir.glob("replay_*_timing-skew.json"))
+    assert len(findings) == 1
+    assert len(snapshots) == 1
+    assert (
+        json.loads(snapshots[0].read_text(encoding="utf-8"))["properties"]["star_system"]["pairs"]
+        == 1
+    )

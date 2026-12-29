@@ -36,7 +36,7 @@ jobs:
         run: .venv/bin/ruff check .
 
       - name: Run MyPy Type Checker
-        run: .venv/bin/mypy scripts/ tests/
+        run: .venv/bin/mypy src/ scripts/ tests/
 
       - name: Run Import Linter Boundary Checks
         run: .venv/bin/lint-imports
