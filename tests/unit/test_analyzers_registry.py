@@ -116,6 +116,10 @@ def test_value_divergence_analyzer_scores_matches_and_conflicts() -> None:
     names = [m.name for m in out_conflict.metrics]
     assert "property_confluence_conflict_total" in names
     assert "property_confluence_agreement_score" in names
+    conflict_vals = [
+        m.value for m in out_conflict.metrics if m.name == "property_confluence_conflict_total"
+    ]
+    assert conflict_vals == [1.0, 2.0]
     assert len(out_conflict.findings) == 2
     assert analyzer.summary()["pairs"]["ship_type:ed-telemetry->ed-event-client"]["matches"] == 1
 
