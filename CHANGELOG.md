@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
 ### Added
+- **Canonical Workbench Analyzers & Session CLI Wiring (`ADR 0047`, `SDD-018`, `RFC 0028`):**
+  - Created `src/analyzers/` (`registry.py`, `_property_extract.py`, `timing_skew.py`, `value_divergence.py`) implementing `EnvelopeAnalyzerPort` for `timing-skew` and `value-divergence` (emitting `MetricRecord`s, real-time `*_findings.jsonl` streams, and `flush()`/`close()` `.json` summary snapshots under `.local/reports/`).
+  - Added `--analyzer`, `--report-dir` (default `.local/reports/`), and `--no-otel` (replay) to `scripts/session.py` and `scripts/lib/ingress_runners.py` using `AnalyzerSinkAdapter` and `create_composite_sink(...)` (PR #81).
+  - Added unit and CLI smoke tests in `tests/unit/test_analyzers_registry.py` and `tests/unit/test_session_cli_smoke.py` (`68 passed`).
+  - Added `analyzers` to `.importlinter` and updated CI / `GEMINI.md` to run `.venv/bin/mypy src/ scripts/ tests/`.
+
+### Changed
+- Bumped `ed-harness` dependency to `v0.6.0` (`ADR 0012`, `SDD-002`) (PR #81).
+
+## [0.8.0] - 2026-12-29
+
+### Added
+- Codified workbench directory boundaries (`src/`, `scripts/`, `prototypes/`, `incubator/`) in [RFC 0027](architecture/rfcs/0027_workbench_directory_boundaries_and_enforcement.md) and [ADR 0046](architecture/adr/0046_workbench_directory_boundaries_and_enforcement.md) (PR #79).
+- Added `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `tests/architecture/test_workbench_boundaries.py`, and offline CLI subprocess smoke tests in `tests/unit/test_session_cli_smoke.py` (PR #79, PR #80).
+- Consolidated `incubators/` into `incubator/` and tracked `src/.gitkeep` for fresh CI checkouts (PR #79).
 - Semantic `--view sink` tags (`[RAW]`, `[MODEL]`, `[STATE]`, `[RULE]`, `[METRIC]`, `[ERR]`), `raw_telemetry` payload unwrapping, `observability_metric` formatting, `--view harness` sidecar logging (`.local/logs/harness_events.jsonl`), and `--view metrics` Grafana Prometheus polling ([ADR 0045](architecture/adr/0045_semantic_sink_tags_and_harness_tail_views.md), PR #72, PR #73).
 - Canonical `--view sink` (default, with `--category` and `--source` filters) and `--view otel` tail views, plus Diátaxis documentation updates ([ADR 0044](architecture/adr/0044_canonical_sink_and_otel_tail_views.md), PR #70, PR #71).
 - Pre-stream connection status banners and verbose DTO / raw-vs-hydrated audit in `session.py tail` ([ADR 0042](architecture/adr/0042_tail_connection_status_and_verbose_fields.md), [ADR 0043](architecture/adr/0043_tail_raw_events_and_hydration_audit.md), PR #68, PR #69).
