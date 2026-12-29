@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.7.3
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: lint-imports
+        name: import-linter boundary check
+        entry: .venv/bin/lint-imports
+        language: system
+        pass_filenames: false
+      - id: workbench-boundaries
+        name: ADR 0046 workbench boundary tests
+        entry: .venv/bin/pytest tests/architecture/test_workbench_boundaries.py
+        language: system
+        pass_filenames: false

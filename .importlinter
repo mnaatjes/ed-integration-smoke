@@ -1,24 +1,24 @@
 [importlinter]
 root_packages =
     prototypes
-    incubators
     dashboards
+    scripts
 include_external_packages = True
 
 [importlinter:contract:workbench_independence]
-name = Workbench layers (prototypes, incubators, dashboards) are mutually independent (INV-WB-SEG-01)
+name = Workbench layers (prototypes, dashboards, scripts) are mutually independent (INV-WB-SEG-01 / ADR 0046)
 type = independence
 modules =
     prototypes
-    incubators
     dashboards
+    scripts
 
 [importlinter:contract:no_legacy_harness_imports]
 name = No active workbench module imports deleted ed_smoke_harness (INV-WB-NO-LEGACY-01)
 type = forbidden
 source_modules =
     prototypes
-    incubators
     dashboards
+    scripts
 forbidden_modules =
     ed_smoke_harness
