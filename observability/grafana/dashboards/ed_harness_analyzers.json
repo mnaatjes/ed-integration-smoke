@@ -125,6 +125,144 @@
           "legendFormat": "{{source}}"
         }
       ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Hydration Coverage Ratio (0.0-1.0)",
+      "description": "Ratio of ed-event-client hydrated events to raw telemetry.journal events.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "analyzer_hydration_coverage_ratio",
+          "legendFormat": "coverage"
+        },
+        {
+          "expr": "analyzer_hydration_unmatched_total",
+          "legendFormat": "unmatched"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Status vs GameState Drift",
+      "description": "Active drift indicator and cumulative drift events between telemetry.status Flags and game_state.location.docked.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "analyzer_status_drift_active",
+          "legendFormat": "active_drift"
+        },
+        {
+          "expr": "analyzer_status_drift_total",
+          "legendFormat": "drift_total"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "State Transition Audit",
+      "description": "GameState frames audited and invariant violations detected.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "analyzer_state_audit_violations_total",
+          "legendFormat": "violations"
+        },
+        {
+          "expr": "analyzer_state_audit_frames_total",
+          "legendFormat": "frames_audited"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Companion File-Delta Lag (ms)",
+      "description": "Lag (ms) between journal trigger events and companion telemetry.file_delta writes.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "avg by (source) (analyzer_file_delta_lag_ms)",
+          "legendFormat": "{{source}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "EDDN Context Readiness (0.0-1.0)",
+      "description": "Fraction of EDDN-eligible events with complete star_system, system_address, and ship_type context.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "analyzer_eddn_readiness_ratio",
+          "legendFormat": "readiness_ratio"
+        },
+        {
+          "expr": "analyzer_eddn_incomplete_total",
+          "legendFormat": "incomplete_total"
+        }
+      ]
     }
   ]
 }

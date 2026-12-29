@@ -6,8 +6,13 @@ from collections.abc import Callable, Sequence
 
 from ed_harness import EnvelopeAnalyzerPort
 
+from analyzers.eddn_context_readiness import EddnContextReadinessAnalyzer
 from analyzers.event_counts import EventCountsAnalyzer
+from analyzers.file_delta_cadence import FileDeltaCadenceAnalyzer
+from analyzers.hydration_coverage import HydrationCoverageAnalyzer
 from analyzers.sequence_latency import SequenceLatencyAnalyzer
+from analyzers.state_transition_audit import StateTransitionAuditAnalyzer
+from analyzers.status_journal_drift import StatusJournalDriftAnalyzer
 from analyzers.timing_skew import TimingSkewAnalyzer
 from analyzers.value_divergence import ValueDivergenceAnalyzer
 
@@ -51,7 +56,12 @@ def build_analyzers(names: Sequence[str]) -> list[EnvelopeAnalyzerPort]:
     return instances
 
 
+register_analyzer("eddn-context-readiness", EddnContextReadinessAnalyzer)
 register_analyzer("event-counts", EventCountsAnalyzer)
+register_analyzer("file-delta-cadence", FileDeltaCadenceAnalyzer)
+register_analyzer("hydration-coverage", HydrationCoverageAnalyzer)
 register_analyzer("sequence-latency", SequenceLatencyAnalyzer)
+register_analyzer("state-transition-audit", StateTransitionAuditAnalyzer)
+register_analyzer("status-journal-drift", StatusJournalDriftAnalyzer)
 register_analyzer("timing-skew", TimingSkewAnalyzer)
 register_analyzer("value-divergence", ValueDivergenceAnalyzer)
