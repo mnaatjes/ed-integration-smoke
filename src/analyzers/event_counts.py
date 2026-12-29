@@ -65,7 +65,7 @@ class EventCountsAnalyzer:
             source=f"analyzer.{self.name}",
             kind="counter",
             name="analyzer_event_total",
-            value=1.0,
+            value=float(self._total),
             detail=f"category={envelope.category} source={envelope.source} topic={envelope.topic}",
         )
         return AnalyzerOutput(metrics=[metric], findings=findings)
