@@ -331,6 +331,7 @@ dependencies = [
     { name = "ed-schema" },
     { name = "ed-state-client" },
     { name = "ed-telemetry" },
+    { name = "ed-translator" },
     { name = "ed-transport" },
     { name = "pyyaml" },
     { name = "rich" },
@@ -358,6 +359,7 @@ requires-dist = [
     { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0" },
     { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.6.0" },
     { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?rev=v1.2.2" },
+    { name = "ed-translator", git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.0" },
     { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.1" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=13.0.0" },
@@ -397,6 +399,11 @@ dependencies = [
 name = "ed-telemetry"
 version = "1.2.2"
 source = { git = "https://github.com/mnaatjes/ed-telemetry.git?rev=v1.2.2#1a27f3bd2d9e571859345f4cc0edfa0d20a3baf6" }
+
+[[package]]
+name = "ed-translator"
+version = "0.5.0"
+source = { git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.0#d8485b1878adc0aa71dce617779cfb760a432f26" }
 
 [[package]]
 name = "ed-transport"
