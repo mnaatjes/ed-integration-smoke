@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from ed_harness import EnvelopeAnalyzerPort
 
 from analyzers.event_counts import EventCountsAnalyzer
+from analyzers.sequence_latency import SequenceLatencyAnalyzer
 from analyzers.timing_skew import TimingSkewAnalyzer
 from analyzers.value_divergence import ValueDivergenceAnalyzer
 
@@ -51,5 +52,6 @@ def build_analyzers(names: Sequence[str]) -> list[EnvelopeAnalyzerPort]:
 
 
 register_analyzer("event-counts", EventCountsAnalyzer)
+register_analyzer("sequence-latency", SequenceLatencyAnalyzer)
 register_analyzer("timing-skew", TimingSkewAnalyzer)
 register_analyzer("value-divergence", ValueDivergenceAnalyzer)
