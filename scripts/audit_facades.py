@@ -106,7 +106,7 @@ FLEET_SPECS: tuple[PackageSpec, ...] = (
         "harness",
         facade_class="HarnessSupervisor",
         expects_factory=True,
-        expects_sync_close=True,
+        expects_sync_close=False,
     ),
 )
 
@@ -155,32 +155,26 @@ def _audit_package(spec: PackageSpec, workspace_root: Path) -> PackageAuditResul
         warnings.append(AuditFinding("IMPORT", "WARN", f"Cannot import {spec.module_name}: {exc}"))
         return PackageAuditResult(spec.dist_name, spec.archetype, False, warnings)
 
-    all_exports: list[str] | None = getattr(mod, "__all__", None)
+    all_exports_raw: Any = getattr(mod, "__all__", None)
+    all_exports: list[str] | None = (
+        list(all_exports_raw) if isinstance(all_exports_raw, (list, tuple)) else None
+    )
     export_set = set(all_exports or [])
 
     # FAC-01: Explicit __all__ (sorted) + __version__
-    if spec.archetype != "daemon":
-        if not isinstance(all_exports, list) or not all_exports:
-            warnings.append(
-                AuditFinding("FAC-01", "WARN", "Missing or empty __all__ in __init__.py")
-            )
-        else:
-            if "__version__" not in export_set:
-                warnings.append(
-                    AuditFinding("FAC-01", "WARN", "Missing '__version__' in __all__")
-                )
-            if all_exports != sorted(all_exports):
-                warnings.append(
-                    AuditFinding("FAC-01", "WARN", "__all__ is not alphabetically sorted")
-                )
-    elif len(export_set) <= 1:
+    if not all_exports:
         warnings.append(
-            AuditFinding(
-                "FAC-01",
-                "WARN",
-                "Daemon exports only __version__ (no Python client/DTO facade)",
-            )
+            AuditFinding("FAC-01", "WARN", "Missing or empty __all__ in __init__.py")
         )
+    else:
+        if "__version__" not in export_set:
+            warnings.append(
+                AuditFinding("FAC-01", "WARN", "Missing '__version__' in __all__")
+            )
+        if all_exports != sorted(all_exports):
+            warnings.append(
+                AuditFinding("FAC-01", "WARN", "__all__ is not alphabetically sorted")
+            )
 
     # FAC-02: Factory function create_* / open_*
     if spec.expects_factory and not any(

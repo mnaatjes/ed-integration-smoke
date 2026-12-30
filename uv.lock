@@ -290,17 +290,26 @@ wheels = [
 
 [[package]]
 name = "ed-client-core"
-version = "0.2.0"
-source = { git = "https://github.com/mnaatjes/ed-client-core.git?rev=v0.2.0#b875831b9acd746fa16d988f433e5fca3c09fe90" }
+version = "0.2.1"
+source = { git = "https://github.com/mnaatjes/ed-client-core.git?tag=v0.2.1#443c662c0be9ef4bd17d9a2429ab660be16751e3" }
 dependencies = [
     { name = "ed-models" },
     { name = "ed-transport" },
 ]
 
 [[package]]
+name = "ed-connector"
+version = "0.2.1"
+source = { git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.1#3dc2e34b133cf203f8c13dee1c8db6ef925d8ca7" }
+dependencies = [
+    { name = "ed-translator" },
+    { name = "ed-transport" },
+]
+
+[[package]]
 name = "ed-event-client"
-version = "0.2.0"
-source = { git = "https://github.com/mnaatjes/ed-event-client.git?rev=v0.2.0#2c624189f49e699913f74a3e4a53fb28eb15d81d" }
+version = "0.3.0"
+source = { git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.1#09df90aeb46717d1cbf2a99d4921dd3bc1a0f069" }
 dependencies = [
     { name = "ed-client-core" },
     { name = "ed-models" },
@@ -308,8 +317,8 @@ dependencies = [
 
 [[package]]
 name = "ed-harness"
-version = "0.8.0"
-source = { git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.0#cf33825dea84122d76439b0df0e8cd7a964a5d34" }
+version = "0.8.1"
+source = { git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.1#f344dc881d2ea9a79dfbd43cdf05d9ab2f8cf867" }
 
 [package.optional-dependencies]
 otel = [
@@ -325,6 +334,7 @@ source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
     { name = "ed-client-core" },
+    { name = "ed-connector" },
     { name = "ed-event-client" },
     { name = "ed-harness", extra = ["otel"] },
     { name = "ed-models" },
@@ -352,15 +362,16 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=1.1.0" },
-    { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?rev=v0.2.0" },
-    { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?rev=v0.2.0" },
-    { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.0" },
-    { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?rev=v0.2.1" },
-    { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0" },
-    { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.6.0" },
-    { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?rev=v1.2.2" },
-    { name = "ed-translator", git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.0" },
-    { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.1" },
+    { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?tag=v0.2.1" },
+    { name = "ed-connector", git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.1" },
+    { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.1" },
+    { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.1" },
+    { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.2" },
+    { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.1" },
+    { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.7.0" },
+    { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v1.2.2" },
+    { name = "ed-translator", git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.1" },
+    { name = "ed-transport", git = "https://github.com/mnaatjes/ed-transport.git?tag=v0.3.1" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "textual", specifier = ">=1.0.0" },
@@ -379,18 +390,18 @@ dev = [
 
 [[package]]
 name = "ed-models"
-version = "0.2.1"
-source = { git = "https://github.com/mnaatjes/ed-models.git?rev=v0.2.1#a2daf9a1018070bce6d3de8a221f15e912947423" }
+version = "0.2.2"
+source = { git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.2#e155ae89173608e84d1bcfa54ca126de5c902d08" }
 
 [[package]]
 name = "ed-schema"
-version = "1.1.0"
-source = { git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.0#74b2d9a5165cea5217712f4cf6444e8eafd84869" }
+version = "1.1.1"
+source = { git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.1#8f296c5f90cdee82172a08494bcfdcb1ee758c99" }
 
 [[package]]
 name = "ed-state-client"
-version = "0.6.0"
-source = { git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.6.0#80580e818b4cbd14aa9e0cae9cd92b0e33a5f8e7" }
+version = "0.7.0"
+source = { git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.7.0#d6e6d035a24b9496e5c371a590fc6782325ab848" }
 dependencies = [
     { name = "ed-models" },
 ]
@@ -398,17 +409,17 @@ dependencies = [
 [[package]]
 name = "ed-telemetry"
 version = "1.2.2"
-source = { git = "https://github.com/mnaatjes/ed-telemetry.git?rev=v1.2.2#1a27f3bd2d9e571859345f4cc0edfa0d20a3baf6" }
+source = { git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v1.2.2#1a27f3bd2d9e571859345f4cc0edfa0d20a3baf6" }
 
 [[package]]
 name = "ed-translator"
-version = "0.5.0"
-source = { git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.0#d8485b1878adc0aa71dce617779cfb760a432f26" }
+version = "0.5.1"
+source = { git = "https://github.com/mnaatjes/ed-translator.git?tag=v0.5.1#4107f41be8bb4d9dd276a4b44cacf09f3088d97c" }
 
 [[package]]
 name = "ed-transport"
-version = "0.2.1"
-source = { git = "https://github.com/mnaatjes/ed-transport.git?rev=v0.2.1#9b9ebd65a40a0fc20098bde988574303f97cdf29" }
+version = "0.3.1"
+source = { git = "https://github.com/mnaatjes/ed-transport.git?tag=v0.3.1#7a0d5523e206c82600e0b15d533b9ed596af395d" }
 dependencies = [
     { name = "httpx" },
 ]
