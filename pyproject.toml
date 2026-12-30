@@ -36,7 +36,7 @@ ed-state-client = { git = "https://github.com/mnaatjes/ed-state-client.git", tag
 ed-schema = { git = "https://github.com/mnaatjes/ed-schema.git", tag = "v1.1.1" }
 ed-transport = { git = "https://github.com/mnaatjes/ed-transport.git", tag = "v0.3.1" }
 ed-models = { git = "https://github.com/mnaatjes/ed-models.git", tag = "v0.2.3" }
-ed-telemetry = { git = "https://github.com/mnaatjes/ed-telemetry.git", tag = "v1.4.0" }
+ed-telemetry = { git = "https://github.com/mnaatjes/ed-telemetry.git", tag = "v1.4.1" }
 ed-translator = { git = "https://github.com/mnaatjes/ed-translator.git", tag = "v0.5.2" }
 ed-harness = { git = "https://github.com/mnaatjes/ed-harness.git", tag = "v0.10.0" }
 ed-connector = { git = "https://github.com/mnaatjes/ed-connector.git", tag = "v0.2.2" }
