@@ -54,6 +54,7 @@ Before rationalizing Spec-Driven Code Generation across the fleet (`RFC 0034`) b
 | **`UV-08`** | When `[tool.uv.workspace]` is present, `.github/workflows/ci.yml` runs `ruff`, `mypy`, and `pytest` covering `tools/*/src/` and `tools/*/tests/` | Workspace repos | Warning |
 | **`UV-09`** | Every `tools/<name>/` workspace member contains `pyproject.toml`, `src/`, and `tests/` | Workspace repos | Warning |
 | **`UV-10`** | `scripts/` contains operational/verification scripts only; Spec-Driven Code Generation packages live in `tools/` (`uv` workspace members) | All 12 repos | Info / Warning |
+| **`UV-11`** | Uniform `.github/workflows/uv_invariants.yml` PR gate and `.pre-commit-config.yaml` `uv lock --check` hook are present | All 12 repos | Warning |
 
 ---
 
@@ -71,7 +72,8 @@ Following the fleet audit pattern (`audit_facades.py`, `audit_clis.py`, `audit_a
   2. Checks root `uv.lock` git tracking (`git ls-files --error-unmatch uv.lock`) and scans for nested `tools/**/uv.lock`.
   3. Executes `uv lock --check --offline` (falling back to `uv lock --check` if needed, recording status and stderr without mutating `uv.lock`).
   4. Enumerates `tools/*/` directories, inspecting `pyproject.toml`, `src/`, and `tests/`.
-  5. Scans `.github/workflows/*.yml` for `uv sync` flags (`--locked`, `--frozen`, `--all-packages`) and `tools/*` coverage in `ruff`/`mypy`/`pytest`.
+  5. Scans `.github/workflows/*.yml` for `uv sync` flags (`--locked`, `--frozen`, `--all-packages`), `tools/*` coverage in `ruff`/`mypy`/`pytest`, and presence of `.github/workflows/uv_invariants.yml`.
+  6. Checks `.pre-commit-config.yaml` and `scripts/verify.py` for `uv lock --check` / `UV-07` guards.
 * **Output:** Writes `.local/uv_dossier_<pkg>.json` per repository.
 
 ### 4.2 Stage 2: `scripts/audit_uv.py`
@@ -79,7 +81,7 @@ Following the fleet audit pattern (`audit_facades.py`, `audit_clis.py`, `audit_a
 * **CLI:**
   * `uv run python scripts/audit_uv.py [--strict] [--package <name>] [--json] [--out .local/uv_audit.json]`
 * **Behavior:**
-  1. Evaluates `UV-01`..`UV-10` against each `.local/uv_dossier_<pkg>.json` (invoking `inspect_uv.py` logic if dossiers are missing).
+  1. Evaluates `UV-01`..`UV-11` against each `.local/uv_dossier_<pkg>.json` (invoking `inspect_uv.py` logic if dossiers are missing).
   2. Renders a Rich summary table to stdout with columns:
      `Package | Workspace | Tools | Lock Check | CI Locked | Status | Findings`
   3. Emits machine-readable JSON to `.local/uv_audit.json` (and stdout when `--json` is passed).
@@ -87,9 +89,31 @@ Following the fleet audit pattern (`audit_facades.py`, `audit_clis.py`, `audit_a
 
 ---
 
-## 5. CI & Fleet Integration
+## 5. Per-Repository Gate Standardization (`ed-*` Fleet)
 
-Once implemented and all 12 `ed-*` repositories pass `UV-01`..`UV-10`:
+To prevent `uv.lock` drift and local `path = ...` overrides **before** PRs merge, each of the 12 `ed-*` repositories will enforce the following standardized gates:
+
+1. **Dedicated GitHub Actions Gate (`.github/workflows/uv_invariants.yml`):**
+   * Identical standalone workflow deployed across all 12 repositories, appearing as its own `uv-invariants` status check in the GitHub PR UI.
+   * Runs on `push` (`main`) and `pull_request`:
+     * Checks `UV-01` (root `uv.lock` present, zero `tools/**/uv.lock` files).
+     * Runs `uv lock --check` (`UV-02`).
+     * Verifies `[tool.uv.sources]` has no local `path = ...` overrides (`UV-07`).
+     * Verifies `[tool.hatch.build.targets.wheel]` isolation (`UV-05`) and `tools/*` workspace completeness (`UV-04`/`UV-09`) when `tools/` is present.
+2. **Main CI Lockfile Enforcement (`.github/workflows/ci.yml`):**
+   * Every `uv sync` invocation in `ci.yml` MUST pass `--locked` (or `--frozen`), plus `--all-packages` for workspace repositories (`UV-03`), ensuring main test jobs never resolve unpinned dependencies.
+3. **Pre-Commit Hook (`.pre-commit-config.yaml`):**
+   * Fast, offline local hooks triggered on `pyproject.toml` / `uv.lock` changes:
+     * `uv lock --check`
+     * Regex check rejecting `path\s*=` in `[tool.uv.sources]` (`UV-07`) and nested `tools/**/uv.lock` (`UV-01`).
+4. **Local Verification (`scripts/verify.py`):**
+   * Runs `uv lock --check` alongside `ruff`, `mypy`, and `pytest` (including `tools/*/tests/` for workspace repos) so drift is caught prior to `git push`.
+
+---
+
+## 6. Cross-Repo CI & Fleet Integration
+
+Once implemented and all 12 `ed-*` repositories pass `UV-01`..`UV-11`:
 
 1. **Self-Audit (`.github/workflows/ci.yml`):** Add `uv run python scripts/audit_uv.py --package ed-integration-smoke --strict`.
 2. **Fleet Audit (`.github/workflows/fleet_audit.yml`):** Add `uv run python scripts/audit_uv.py --strict` across all 12 cloned `ed-*` repositories.
