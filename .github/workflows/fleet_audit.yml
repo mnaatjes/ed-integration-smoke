@@ -1,0 +1,77 @@
+name: Fleet-Wide Standards & Version Audit
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  fleet-audit:
+    name: Fleet Facade, CLI, Context, MCP & Pin Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ed-integration-smoke
+    steps:
+      - name: Checkout ed-integration-smoke
+        uses: actions/checkout@v4
+        with:
+          path: ed-integration-smoke
+
+      - name: Checkout Sibling Fleet Repositories
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          TOKEN_PREFIX=""
+          if [ -n "${GH_PAT}" ]; then
+            TOKEN_PREFIX="x-access-token:${GH_PAT}@"
+          fi
+          for repo in \
+            ed-client-core \
+            ed-connector \
+            ed-event-client \
+            ed-fleet-client \
+            ed-harness \
+            ed-models \
+            ed-schema \
+            ed-state-client \
+            ed-telemetry \
+            ed-translator \
+            ed-transport; do
+            git clone --depth 1 "https://${TOKEN_PREFIX}github.com/mnaatjes/${repo}.git" "${repo}"
+          done
+        shell: bash
+        working-directory: ${{ github.workspace }}
+
+      - name: Configure Git Auth for Private Fleet Repos (if GH_PAT is set)
+        if: env.GH_PAT != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          git config --global url."https://x-access-token:${GH_PAT}@github.com/mnaatjes/".insteadOf "https://github.com/mnaatjes/"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Astral uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Synchronize Locked Virtual Environment
+        run: uv sync --frozen
+
+      - name: Run Fleet Facade Audit (Strict Mode)
+        run: .venv/bin/python scripts/audit_facades.py --strict
+
+      - name: Run Fleet CLI Audit (Strict Mode)
+        run: .venv/bin/python scripts/audit_clis.py --strict
+
+      - name: Run Fleet Agent Context Audit (Strict Mode)
+        run: .venv/bin/python scripts/audit_agent_context.py --strict
+
+      - name: Run Fleet MCP Audit (Strict Mode)
+        run: .venv/bin/python scripts/audit_mcp.py --strict
+
+      - name: Check Fleet Dependency Pins
+        run: .venv/bin/python scripts/check_fleet_versions.py --strict

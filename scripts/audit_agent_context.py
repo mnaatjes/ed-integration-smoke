@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -230,6 +231,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Path to write JSON audit report (default: .local/agent_context_audit.json).",
     )
     parser.add_argument(
+        "--package",
+        default=None,
+        help="Audit a single ed-* repository by name (e.g. ed-integration-smoke).",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit with code 1 if any CTX-* finding is reported.",
@@ -241,7 +247,14 @@ def main(argv: list[str] | None = None) -> int:
     """Run Stage 3 Agent & LLM Context audit across all ed-* repositories."""
     args = parse_args(argv)
     smoke_repo = Path(__file__).resolve().parents[1]
-    repos = _discover_repos(smoke_repo.parent)
+    if args.package:
+        target = smoke_repo if args.package == smoke_repo.name else smoke_repo.parent / args.package
+        if not target.is_dir():
+            print(f"[ERR] Repository directory not found: {target}", file=sys.stderr)
+            return 1
+        repos = [target]
+    else:
+        repos = _discover_repos(smoke_repo.parent)
     results = [_audit_repo(repo) for repo in repos]
     total_warnings = sum(len(r.findings) for r in results)
 
