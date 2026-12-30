@@ -197,10 +197,47 @@ def audit_from_dossier(dossier: dict[str, Any]) -> PackageUvAudit:
     has_uv_invariants = bool(workflows.get("has_uv_invariants_yml"))
     if not has_uv_invariants:
         findings.append(UvFinding("UV-11", "WARN", "Missing .github/workflows/uv_invariants.yml"))
+    elif pkg != "ed-integration-smoke" and not workflows.get("has_uv_invariants_wheel_check"):
+        findings.append(
+            UvFinding(
+                "UV-11",
+                "WARN",
+                "uv_invariants.yml missing `uv build --wheel` archive check (UV-12/UV-13)",
+            )
+        )
     if not local_gates.get("has_pre_commit_uv_check"):
         findings.append(
             UvFinding("UV-11", "WARN", "Missing `uv lock --check` hook in .pre-commit-config.yaml")
         )
+
+    # UV-12 & UV-13: Built .whl archive isolation
+    built_wheel = dict(dossier.get("built_wheel", {}))
+    if pkg != "ed-integration-smoke" and built_wheel.get("checked"):
+        if not built_wheel.get("build_ok"):
+            err = str(built_wheel.get("build_error", "")).splitlines()[-1:]
+            detail = err[0] if err else "uv build --wheel failed"
+            findings.append(UvFinding("UV-12", "ERROR", detail))
+        else:
+            unexpected = list(built_wheel.get("unexpected_entries", []))
+            if unexpected:
+                sample = ", ".join(unexpected[:5])
+                findings.append(
+                    UvFinding(
+                        "UV-12",
+                        "ERROR",
+                        f"Unexpected entries in built .whl ({len(unexpected)}): {sample}",
+                    )
+                )
+            forbidden = list(built_wheel.get("forbidden_entries", []))
+            if forbidden:
+                sample = ", ".join(forbidden[:5])
+                findings.append(
+                    UvFinding(
+                        "UV-13",
+                        "ERROR",
+                        f"Forbidden paths leaked into built .whl ({len(forbidden)}): {sample}",
+                    )
+                )
 
     return PackageUvAudit(
         package=pkg,

@@ -24,9 +24,17 @@ def _compliant_dossier(pkg: str = "ed-sample") -> dict[str, Any]:
         "root_depends_on_tools": [],
         "local_path_overrides": [],
         "wheel_packages": [f"src/{pkg.replace('-', '_')}"],
+        "built_wheel": {
+            "checked": True,
+            "build_ok": True,
+            "build_error": "",
+            "unexpected_entries": [],
+            "forbidden_entries": [],
+        },
         "workflows": {
             "has_ci_yml": True,
             "has_uv_invariants_yml": True,
+            "has_uv_invariants_wheel_check": True,
             "uv_sync_lines": ["uv sync --all-extras --locked"],
             "ci_all_locked": True,
             "ci_has_all_packages": False,
@@ -70,6 +78,7 @@ def test_detects_nested_lock_drift_unlocked_ci_and_local_path_override() -> None
     dossier["workflows"] = {
         "has_ci_yml": True,
         "has_uv_invariants_yml": False,
+        "has_uv_invariants_wheel_check": False,
         "uv_sync_lines": ["uv sync --all-extras"],
         "ci_all_locked": False,
         "ci_has_all_packages": False,
@@ -93,6 +102,22 @@ def test_detects_nested_lock_drift_unlocked_ci_and_local_path_override() -> None
         "UV-10",
         "UV-11",
     } <= rules
+
+
+def test_detects_built_wheel_unexpected_and_forbidden_entries() -> None:
+    """Audit detects UV-12 unexpected entries and UV-13 forbidden LLM/build paths in .whl."""
+    dossier = _compliant_dossier("ed-leaker")
+    dossier["built_wheel"] = {
+        "checked": True,
+        "build_ok": True,
+        "build_error": "",
+        "unexpected_entries": ["tools/helper.py", ".agents/skills/verify-all/SKILL.md"],
+        "forbidden_entries": ["tools/helper.py", ".agents/skills/verify-all/SKILL.md", "GEMINI.md"],
+    }
+    result = audit_from_dossier(dossier)
+    assert result.passed is False
+    rules = {f.rule for f in result.findings}
+    assert {"UV-12", "UV-13"} <= rules
 
 
 def test_inspect_repo_parses_workspace_and_overrides(tmp_path: Path) -> None:
@@ -121,7 +146,7 @@ def test_inspect_repo_parses_workspace_and_overrides(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    dossier = inspect_repo(repo, skip_lock_check=True)
+    dossier = inspect_repo(repo, skip_lock_check=True, skip_wheel_check=True)
     assert dossier["package"] == "ed-demo"
     assert dossier["workspace_members"] == ["tools/*"]
     assert dossier["nested_uv_locks"] == ["tools/my-tool/uv.lock"]
