@@ -1,0 +1,108 @@
+---
+title: "RFC 0036: Spec-Driven Development & Spec-Driven Code Generation Standards"
+tags: ["rfc", "sdd", "codegen", "architecture", "standards", "fleet"]
+created_at: "2026-12-30"
+last_updated_at: "2026-12-30"
+---
+
+# RFC 0036: Spec-Driven Development & Spec-Driven Code Generation Standards
+
+* **Status:** Draft
+* **Date:** 2026-12-30
+* **Author:** `@mnaatjes`
+* **References:**
+  * `architecture/rfcs/0032_fleet_agent_context_standards.md`
+  * `architecture/rfcs/0034_fleet_domain_extension_tooling_audit.md`
+  * `architecture/rfcs/0035_fleet_uv_workspace_and_lockfile_standards.md`
+
+---
+
+## 1. Context & Definitions
+
+In modern Python and AI-assisted engineering, **Spec-Driven Development (SDD)** encompasses two complementary practices that meet inside the `ed-*` fleet:
+
+1. **AI-Agent Spec-Driven Development (Behavioral SDD):** Treating structured specifications (`spec.md`, `plan.md`, `tasks.md`) and an immutable project **constitution** (`GEMINI.md`, `AGENTS.md`, `.agents/rules/`) as the primary source of truth before writing or modifying code.
+2. **Contract-First / Spec-Driven Code Generation (Deterministic Synthesis):** Treating machine-readable contracts (`YAML` rules, `JSON Schema`, `OpenAPI`, `TypeScript AST`) as the authoritative source of truth and running deterministic compilers (`tools/*`) to emit Python modules (`src/<pkg>/_generated/`) and derived docs (`docs/reference/derived/`).
+
+Together, they replace ad-hoc hand-editing and prompt-only coding with repeatable, versioned, CI-verified pipelines.
+
+---
+
+## 2. Standard Industry Directory Topology
+
+### 2.1 Generic Python SDD + Codegen Layout
+
+```text
+my-python-package/
+├── .agents/                  # AI constitution, rules, and reusable skills
+├── GEMINI.md / AGENTS.md     # Root project constitution & verification pointers
+├── rules/                    # Declarative domain specs & HitL overrides (YAML/TOML)
+├── schemas/                  # External API contracts (OpenAPI / JSON Schema)
+├── tools/                    # Build-plane uv workspace compilers (excluded from .whl)
+│   └── my-compiler/
+│       ├── pyproject.toml
+│       ├── src/
+│       └── tests/
+├── src/
+│   └── my_package/
+│       ├── _generated/       # Deterministic compiler output (NEVER edited by hand)
+│       ├── core/             # Hand-written domain logic & mappers (imports _generated/)
+│       └── adapters/
+├── docs/reference/derived/   # Generated human/agent reference catalogs
+├── tests/
+│   ├── architecture/         # Wheel isolation, boundary & derivation invariants
+│   ├── contract/             # Schema-to-runtime contract tests
+│   └── unit/
+├── pyproject.toml            # [tool.uv.workspace] + src/ wheel scoping
+└── uv.lock                   # Single root lockfile
+```
+
+### 2.2 Key Topological Invariants
+
+* **Never edit `_generated/` by hand:** Treat `src/<pkg>/_generated/` like compiled build output. Custom behavior belongs in `core/` or `adapters/` wrapping `_generated/` via composition.
+* **Commit `_generated/` with a CI drift gate:** Checking `_generated/` into git enables IDE/MyPy/Ruff static analysis without a build step, while CI `--check` / `git diff --exit-code` guarantees `_generated/` matches `rules/` and `schemas/`.
+* **Separate Build Plane from Runtime Plane (`RFC 0035`):** `tools/`, `rules/`, `schemas/`, `.agents/`, `GEMINI.md`, and `AGENTS.md` stay tracked in git and are excluded from `.whl` distributions (`UV-05`, `UV-12`, `UV-13`).
+
+---
+
+## 3. Common Python & Open-Source Tooling Ecosystem
+
+| Category | Industry Tools | Role in SDD / Codegen | Fleet Equivalent |
+| :--- | :--- | :--- | :--- |
+| **Schema -> Python Models** | `datamodel-code-generator`, `pydantic` v2, `openapi-generator` | Compiles OpenAPI / JSON Schema into typed Pydantic models or dataclasses. | `ed-schema` (`SchemaEngine`), `ed-dto-compiler` |
+| **Spec Diff & Linting** | `oasdiff`, `spectral` | Detects breaking OpenAPI changes or style violations in PRs before merge. | `ed-api-sync verify`, `ed-reducer-compile check` |
+| **Runtime Contract Testing** | `schemathesis`, `pytest` | Property-based testing verifying live endpoints match OpenAPI / JSON Schema contracts. | `tests/architecture/test_derivation_invariants.py`, `tests/contract/` |
+| **Agent SDD Frameworks** | GitHub Spec Kit (`specify-cli`), `OpenSpec` | Manages `.specify/` constitution, `specs/NNN-feature/{spec,plan,tasks}.md`, and brownfield delta specs. | `RFC 0032` (`GEMINI.md`, `AGENTS.md`, `.agents/`), `architecture/{rfcs,designs,adr}/` |
+| **Packaging & Workspace** | `uv` workspaces (`[tool.uv.workspace]`), `hatchling` | Isolates build-plane compilers under `tools/*` with a single `uv.lock`. | `RFC 0035` (`UV-01`..`UV-13`) |
+
+---
+
+## 4. Best Practices & Workflow Loop
+
+### 4.1 The Four-Stage SDD + HitL Codegen Loop
+
+1. **Constitution & Invariants First:** Define architectural boundaries, typing rules, and wheel-isolation constraints (`GEMINI.md`, `.importlinter`, `tests/architecture/`) before writing generators.
+2. **Acquire & Profile (Read-Only Discovery):** Fetch or mine upstream sources (`ed-api-sync`, `ed-schema-infer`, `ed-corpus-miner`, `ed-fidelity-matrix`) to surface candidate schemas and empirical gaps.
+3. **Human-in-the-Loop (HitL) Spec Lock:** Review candidates and commit explicit human decisions into `rules/` (`rules/providers.yaml`, `rules/reducers/*.yaml`, `rules/overrides.toml`). Never embed HitL overrides inside generator code.
+4. **Deterministic Build & Drift Verification:** Run `<tool> build` to emit `src/<pkg>/_generated/` and `docs/reference/derived/`, then run `<tool> check` in CI so any un-regenerated spec change or hand-edit to `_generated/` fails the PR.
+
+### 4.2 Guarding Against the Three Types of Spec Drift
+
+| Drift Type | What Breaks | CI Gate |
+| :--- | :--- | :--- |
+| **Codegen Drift** | `rules/` or `schemas/` changed without rebuilding `_generated/` (or `_generated/` edited by hand). | `<tool> check` / `git diff --exit-code src/<pkg>/_generated/` |
+| **Upstream Version Skew** | Upstream dependency bumped (`ed-models` `0.2.2` -> `0.2.3`) without rebuilding downstream derived artifacts. | Fingerprinted `schema_catalog.json` / `check_fleet_versions.py --strict` |
+| **Runtime / Packaging Drift** | Runtime code diverges from schema, or build-plane `tools/`/`rules/` leak into `.whl`. | `pytest` contract tests + `uv build --wheel` `zipfile` check (`UV-12`, `UV-13`) |
+
+---
+
+## 5. Mapping to the `ed-*` Fleet Architecture
+
+| SDD Layer | `ed-*` Fleet Implementation |
+| :--- | :--- |
+| **Constitution & Memory** | `GEMINI.md`, `AGENTS.md`, `.agents/rules/`, `.agents/skills/` (`RFC 0032`) |
+| **Feature Specs & Decisions** | `architecture/rfcs/`, `architecture/designs/`, `architecture/adr/` |
+| **Declarative Domain Specs** | `rules/` and `schemas/` (e.g., `ed-translator/rules/providers.yaml`, `ed-state-client/tools/ed-reducer-compiler/rules/reducers/*.yaml`) |
+| **Build-Plane Compilers** | `tools/*` `uv` workspace packages (`RFC 0034`, `RFC 0035`) |
+| **Compiled Outputs** | `src/<pkg>/_generated/` + `docs/reference/derived/` |
+| **Drift & Isolation Gates** | `scripts/verify.py`, `ci.yml` (`<tool> check`), `uv_invariants.yml` (`UV-01`..`UV-13`), `ed-integration-smoke` fleet audits |
