@@ -1,0 +1,547 @@
+{
+  "meta": {
+    "audit_date": "2026-12-29",
+    "source_rfc": "architecture/rfcs/0009_end_product_application_composition.md",
+    "diagram_section": "3.1 Managed Sidecar Architecture Model"
+  },
+  "diagram_3_1_coverage": {
+    "covered": [
+      "ed-telemetry",
+      "ed-transport",
+      "ed-client-core",
+      "ed-event-client",
+      "ed-state-client",
+      "ed-translator",
+      "ed-connector",
+      "ed-harness"
+    ],
+    "missing_from_diagram": [
+      "ed-schema",
+      "ed-models"
+    ]
+  },
+  "packages": {
+    "ed-telemetry": {
+      "version": "1.2.2",
+      "role": "Daemon / Sidecar Service",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": false,
+        "exports": [
+          "__version__"
+        ],
+        "gaps": [
+          "No public Python library facade; __init__.py only exports __version__ (intended as process/sidecar, but lacks typed client/health DTO exports if imported)."
+        ]
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "GEMINI.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (GEMINI.md + hexagonal_invariants.md only; no .agents/ or skills)"
+      },
+      "cli": {
+        "should_have_cli": true,
+        "entry_points": {
+          "ed-telemetry": "ed_telemetry.bootstrap.container:main"
+        },
+        "framework": "argparse",
+        "commands": [
+          "status",
+          "serve",
+          "db (status|prune|vacuum)",
+          "auth (keygen|show|revoke)",
+          "events",
+          "logs",
+          "stream",
+          "tail",
+          "service"
+        ],
+        "supports_json": true,
+        "uses_rich": false,
+        "completion": "Complete"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-transport": {
+      "version": "0.3.0",
+      "role": "HTTP/SSE Transport Library",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "AsyncTransportClient",
+          "TransportClient",
+          "create_async_transport_client",
+          "create_transport_client",
+          "RateLimitConfig",
+          "RateLimitRule",
+          "RetryConfig",
+          "SpoolConfig",
+          "HttpRequestDTO",
+          "HttpResponseDTO",
+          "ProblemDetailsDTO",
+          "RawStreamEventDTO",
+          "SpoolRecordDTO",
+          "TransportError",
+          "TransportHttpError",
+          "__version__"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "AGENTS.md",
+          "GEMINI.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (AGENTS.md + GEMINI.md + hexagonal_invariants.md; no .agents/ or skills)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "notes": "Contains internal adapters/driving/cli_health.py (34L) health stub only.",
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-schema": {
+      "version": "1.1.0",
+      "role": "Schema Registry & Validation Library",
+      "in_diagram_3_1": false,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "SchemaEngine",
+          "create_schema_engine",
+          "EndpointContract",
+          "HeaderContract",
+          "HeaderParameterContract",
+          "SchemaDescriptor",
+          "SchemaKey",
+          "ValidationResult",
+          "ParityReport",
+          "ParityMismatch",
+          "derive_class_title",
+          "normalize_module_filename",
+          "sanitize_identifier",
+          "__version__"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "GEMINI.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (GEMINI.md + hexagonal_invariants.md; no .agents/ or skills)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "notes": "Contains internal adapters/driving/cli_health.py (34L) health stub only.",
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-models": {
+      "version": "0.2.1",
+      "role": "Canonical Domain DTOs & Journal Parsers",
+      "in_diagram_3_1": false,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "EliteDomainFacade",
+          "create_domain_facade",
+          "Container",
+          "JournalEvent",
+          "parse_journal_event",
+          "StatusTelemetry",
+          "StatusFlags",
+          "StatusFlags2",
+          "ShipHull",
+          "ShipModule",
+          "CommodityEntity",
+          "format_trade_dangerous",
+          "serialize_coriolis_loadout"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "GEMINI.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (GEMINI.md + hexagonal_invariants.md; no .agents/ or skills)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "notes": "Contains internal adapters/driving/cli_health.py (34L) health stub only.",
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-client-core": {
+      "version": "0.2.0",
+      "role": "Shared Stream Hydration Primitives",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "HydratedStream",
+          "StreamConfig",
+          "RawFrameStreamProtocol",
+          "hydrate_frame",
+          "hydrate_journal_event",
+          "hydrate_status",
+          "unwrap_envelope",
+          "FileDeltaEvent",
+          "GameProcessEvent",
+          "StreamConnectedEvent",
+          "TelemetryAuditEvent",
+          "HistoricalFrameFilter",
+          "__version__"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "None (0 agent/LLM files)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-event-client": {
+      "version": "0.2.0",
+      "role": "Async Event Stream Client",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "EliteEventClient",
+          "create_event_client",
+          "StreamConfig",
+          "SubscriptionHandle",
+          "FileDeltaEvent",
+          "GameProcessEvent",
+          "StreamConnectedEvent",
+          "TelemetryAuditEvent",
+          "EventBusError",
+          "EventBusClosedError",
+          "InvalidSubscriptionError",
+          "__version__"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Minimal (.gemini/rules/hexagonal_invariants.md only; no GEMINI.md, AGENTS.md, or .agents/)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "notes": "Contains internal adapters/driving/cli_health.py (34L) health stub only.",
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-state-client": {
+      "version": "0.6.0",
+      "role": "Deterministic GameState Projection Client",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": false,
+        "exports": [
+          "Container",
+          "EdStateClient",
+          "GameProcessSlice",
+          "GameState",
+          "LocationState",
+          "ShipState",
+          "__version__",
+          "create_state_client"
+        ],
+        "gaps": [
+          "Missing SystemExplorationState in __init__.py __all__ (exposed via EdStateClient.exploration property, unlike LocationState and ShipState which are exported)."
+        ]
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Minimal (.gemini/rules/hexagonal_invariants.md only; no GEMINI.md, AGENTS.md, or .agents/)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {
+          "tools/*": [
+            "ed-corpus-mine",
+            "ed-coverage-audit",
+            "ed-data-sync",
+            "ed-fidelity-matrix",
+            "ed-hydration-map",
+            "ed-mutex-resolve",
+            "ed-reducer-compile",
+            "ed-schema-catalog"
+          ]
+        },
+        "framework": "argparse (8 internal tools/* CLIs; 7 use rich, 1 plain)",
+        "commands": [],
+        "notes": "Main package has cli_health.py stub only; 8 internal maintainer CLIs under tools/*.",
+        "completion": "N/A (main library) / Complete (tools/*)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-translator": {
+      "version": "0.5.0",
+      "role": "Third-Party Payload Translation Library",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "EdTranslator",
+          "TranslationError",
+          "__version__",
+          "create_translator"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "AGENTS.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (AGENTS.md + hexagonal_invariants.md; no GEMINI.md, .agents/, or skills)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {
+          "tools/*": [
+            "ed-api-sync",
+            "ed-dto-compile",
+            "ed-schema-infer",
+            "ed-translation-compile"
+          ]
+        },
+        "framework": "argparse (4 internal tools/* CLIs; 1 uses rich, 3 plain)",
+        "commands": [],
+        "notes": "Main package has cli_health.py stub only; 4 internal maintainer CLIs under tools/*.",
+        "completion": "N/A (main library) / Complete (tools/*)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-connector": {
+      "version": "0.2.0",
+      "role": "Third-Party API Dispatch Client",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "DEFAULT_PROVIDER_POLICIES",
+          "AsyncEdConnector",
+          "ConnectorError",
+          "ConnectorTimeoutError",
+          "ConnectorValidationError",
+          "EdConnector",
+          "JsonSchemaValidatorAdapter",
+          "OAuthRefreshCredentialAdapter",
+          "ProviderId",
+          "ProviderPolicy",
+          "UnknownProviderError",
+          "__version__",
+          "create_async_connector",
+          "create_connector"
+        ],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md",
+          "AGENTS.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Partial (AGENTS.md + hexagonal_invariants.md; no GEMINI.md, .agents/, or skills)"
+      },
+      "cli": {
+        "should_have_cli": false,
+        "entry_points": {},
+        "framework": null,
+        "commands": [],
+        "notes": "Contains internal adapters/driving/cli_health.py (34L) health stub only.",
+        "completion": "N/A (library)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-harness": {
+      "version": "0.8.0",
+      "role": "Event Capture, Sink Routing, Replay & Analyzer Harness",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": true,
+        "exports": [
+          "AnalyzerOutput",
+          "AnalyzerSinkAdapter",
+          "BundleCalculatorPort",
+          "BundleExportPort",
+          "DataCategory",
+          "DataSinkPort",
+          "EnvelopeAnalyzerPort",
+          "ExecuteStreamCaptureUseCase",
+          "HarnessEnvelope",
+          "HarnessSupervisor",
+          "IngressPort",
+          "MetricRecord",
+          "MultiHarnessSupervisor",
+          "RawPayload",
+          "create_capture_pipeline",
+          "create_composite_sink",
+          "create_multi_capture_pipeline",
+          "export_corpus_bundle",
+          "iter_envelopes",
+          "open_replay"
+        ],
+        "gaps": [
+          "Does not export __version__ in __all__ (minor consistency gap)."
+        ]
+      },
+      "agent_llm": {
+        "files": [
+          ".gemini/rules/hexagonal_invariants.md"
+        ],
+        "has_agents_dir": false,
+        "has_skills": false,
+        "status": "Minimal (.gemini/rules/hexagonal_invariants.md only; no GEMINI.md, AGENTS.md, or .agents/)"
+      },
+      "cli": {
+        "should_have_cli": true,
+        "entry_points": {
+          "ed-harness": "ed_harness.bootstrap.cli:main"
+        },
+        "framework": "argparse",
+        "commands": [
+          "capture",
+          "export",
+          "replay"
+        ],
+        "supports_json": false,
+        "uses_rich": false,
+        "completion": "Partial (missing --json flag, status command, and analyzer/speed parity with session.py)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    },
+    "ed-integration-smoke": {
+      "version": "0.9.0",
+      "role": "Integration, Smoke & Analytics Workbench",
+      "in_diagram_3_1": true,
+      "facade": {
+        "complete": "N/A (workbench)",
+        "exports": [],
+        "gaps": []
+      },
+      "agent_llm": {
+        "files": [
+          ".agents/rules/architecture-docs.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/scripts-prototypes.md",
+          ".agents/rules/smoke-harness.md",
+          ".agents/rules/testing.md",
+          ".agents/skills/regenerate-reference-data/SKILL.md",
+          ".agents/skills/run-smoke-session/SKILL.md",
+          ".agents/skills/verify-all/SKILL.md",
+          "GEMINI.md"
+        ],
+        "has_agents_dir": true,
+        "has_skills": true,
+        "status": "Complete (.agents/rules/, .agents/skills/, GEMINI.md)"
+      },
+      "cli": {
+        "should_have_cli": true,
+        "entry_points": {
+          "scripts/session.py": "python scripts/session.py (not in [project.scripts])"
+        },
+        "framework": "argparse + rich",
+        "commands": [
+          "live",
+          "replay",
+          "export",
+          "down",
+          "tail",
+          "status",
+          "help"
+        ],
+        "supports_json": false,
+        "uses_rich": true,
+        "completion": "Complete (workbench control plane)"
+      },
+      "mcp": {
+        "present": false,
+        "details": []
+      }
+    }
+  }
+}
