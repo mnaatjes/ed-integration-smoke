@@ -98,6 +98,18 @@ class ProbeResult:
 
 
 @dataclass(frozen=True, slots=True)
+class DocsAudit:
+    """CLI-to-Diataxis documentation drift report for one package."""
+
+    docs_dir_exists: bool
+    doc_files_scanned: list[str]
+    subcommands: list[str]
+    cli_flags: list[str]
+    undocumented_flags: list[str]
+    stale_doc_flags: list[str]
+
+
+@dataclass(frozen=True, slots=True)
 class PackageCliAudit:
     """Aggregated CLI audit result and investigation dossier for one package."""
 
@@ -108,6 +120,7 @@ class PackageCliAudit:
     probes: dict[str, ProbeResult]
     missing_flags: list[str]
     source_signals: dict[str, bool]
+    docs_audit: DocsAudit
 
 
 def _resolve_command(spec: CliTargetSpec, repo_root: Path) -> list[str] | None:
@@ -183,6 +196,77 @@ def _load_source_corpus(spec: CliTargetSpec, repo_root: Path) -> str:
     return "\n".join(chunks)
 
 
+_SUBCMD_CHOICE_RE = re.compile(r"\{([a-z0-9_,-]+)\}")
+_LONG_FLAG_RE = re.compile(r"(?<![A-Za-z0-9_-])--([a-z][a-z0-9-]+)")
+
+
+def _extract_subcommands(help_text: str) -> list[str]:
+    """Extract subcommand names from argparse choice blocks like {live,replay,down}."""
+    subcommands: set[str] = set()
+    for match in _SUBCMD_CHOICE_RE.finditer(help_text):
+        for token in match.group(1).split(","):
+            name = token.strip()
+            if name and name != "help":
+                subcommands.add(name)
+    return sorted(subcommands)
+
+
+def _extract_long_flags(text: str) -> set[str]:
+    """Extract unique --long-flag tokens from help or documentation text."""
+    return {f"--{m.group(1)}" for m in _LONG_FLAG_RE.finditer(text) if m.group(1) != "help"}
+
+
+def _audit_docs(
+    spec: CliTargetSpec,
+    repo_root: Path,
+    cmd: list[str] | None,
+    help_text: str,
+) -> DocsAudit:
+    """Compare live CLI flags/subcommands against package Diataxis docs/."""
+    subcommands = _extract_subcommands(help_text)
+    cli_flags = _extract_long_flags(help_text)
+
+    if cmd is not None:
+        for sub in subcommands:
+            sub_probe = _run_probe(cmd, [sub, "--help"], repo_root)
+            if sub_probe.returncode == 0:
+                cli_flags.update(_extract_long_flags(sub_probe.stdout + "\n" + sub_probe.stderr))
+
+    pkg_root = repo_root if spec.package == repo_root.name else repo_root.parent / spec.package
+    docs_dir = pkg_root / "docs"
+    if not docs_dir.is_dir():
+        return DocsAudit(
+            docs_dir_exists=False,
+            doc_files_scanned=[],
+            subcommands=subcommands,
+            cli_flags=sorted(cli_flags),
+            undocumented_flags=sorted(cli_flags),
+            stale_doc_flags=[],
+        )
+
+    markers = {spec.entrypoint_label, spec.package}
+    if spec.script_relpath:
+        markers.add(Path(spec.script_relpath).name)
+
+    scanned_files: list[str] = []
+    doc_flags: set[str] = set()
+    for md_path in sorted(docs_dir.rglob("*.md")):
+        content = md_path.read_text(encoding="utf-8", errors="replace")
+        if not any(marker in content for marker in markers):
+            continue
+        scanned_files.append(str(md_path.relative_to(pkg_root)))
+        doc_flags.update(_extract_long_flags(content))
+
+    return DocsAudit(
+        docs_dir_exists=True,
+        doc_files_scanned=scanned_files,
+        subcommands=subcommands,
+        cli_flags=sorted(cli_flags),
+        undocumented_flags=sorted(cli_flags - doc_flags),
+        stale_doc_flags=sorted(doc_flags - cli_flags),
+    )
+
+
 def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
     """Evaluate CLI-01..CLI-10 for a single package CLI."""
     findings: list[CliFinding] = []
@@ -201,6 +285,7 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
             probes=probes,
             missing_flags=[label for label, _ in GLOBAL_FLAGS],
             source_signals={},
+            docs_audit=_audit_docs(spec, repo_root, None, ""),
         )
 
     bare = _run_probe(cmd, [], repo_root)
@@ -377,6 +462,8 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
             )
         )
 
+    docs_audit = _audit_docs(spec, repo_root, cmd, help_text)
+
     return PackageCliAudit(
         package=spec.package,
         entrypoint=spec.entrypoint_label,
@@ -385,6 +472,7 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
         probes=probes,
         missing_flags=missing_flags,
         source_signals=signals,
+        docs_audit=docs_audit,
     )
 
 
@@ -438,17 +526,25 @@ def main(argv: list[str] | None = None) -> int:
         table.add_column("Package", style="bold cyan")
         table.add_column("Entrypoint")
         table.add_column("Status")
+        table.add_column("Docs Drift")
         table.add_column("Findings")
         for r in results:
             status = (
                 "[green]PASS[/green]" if r.passed else f"[yellow]WARN ({len(r.findings)})[/yellow]"
             )
+            da = r.docs_audit
+            if not da.docs_dir_exists:
+                drift_text = "[yellow]No docs/[/yellow]"
+            else:
+                drift_text = (
+                    f"undoc={len(da.undocumented_flags)}, stale={len(da.stale_doc_flags)}"
+                )
             finding_text = (
                 "All checks passed"
                 if r.passed
                 else "\n".join(f"[{f.rule}] {f.message}" for f in r.findings)
             )
-            table.add_row(r.package, r.entrypoint, status, finding_text)
+            table.add_row(r.package, r.entrypoint, status, drift_text, finding_text)
         console.print(table)
         mode_label = "strict" if args.strict else "warning"
         console.print(
