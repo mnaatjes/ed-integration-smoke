@@ -2,7 +2,7 @@
 title: "RFC 0009: End-Product Application Composition Patterns (ed-telemetry & ed-* Fleet)"
 tags: ["rfc", "architecture", "composition", "ed-telemetry", "sidecar", "ed-harness", "ed-integration-smoke"]
 created_at: "2026-12-21"
-last_updated_at: "2026-12-29"
+last_updated_at: "2026-12-30"
 status: "draft"
 ---
 
@@ -13,6 +13,10 @@ status: "draft"
   * `architecture/adr/0036_workbench_directory_topology_and_legacy_cleanup.md`
   * `architecture/adr/0046_workbench_directory_boundaries_and_enforcement.md`
   * `architecture/adr/0051_decouple_ed_monitor_probes_rules.md`
+  * `architecture/rfcs/0030_fleet_facade_standards_and_invariants.md`
+  * `architecture/rfcs/0031_fleet_cli_standards_and_conventions.md`
+  * `architecture/rfcs/0032_fleet_agent_context_standards.md`
+  * `architecture/rfcs/0033_fleet_mcp_standards_and_contracts.md`
 
 ## 1. Context & Problem Statement
 
@@ -65,7 +69,7 @@ flowchart LR
 
 | Dimension | App Container (Core Functionality) | Managed Sidecar (Operational Functionality) |
 | :--- | :--- | :--- |
-| **Packages** | `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, and optional `ed-harness[otel]`. | `ed-telemetry` (`v1.2.2+`). |
+| **Packages** | `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, and optional `ed-harness[otel]`. | `ed-telemetry` (`v1.4.1+`). |
 | **Primary Responsibility** | Domain state reduction, schema translation, third-party API orchestration, user interface, and optional harness diagnostics/analyzers. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
 | **Lifecycle Owner** | Primary user-facing process (entry point). | Automatically provisioned, started, restarted on crash, stopped on exit, and updated by the app launcher (or OS service on remote game-host in dev). |
 | **Network Boundary** | Consumes HTTP/SSE via `ed-transport`; dispatches outbound HTTPS to third-party APIs via `ed-connector`. | Binds `127.0.0.1` loopback in shipped mode (zero auth friction) or LAN with API key auth in remote dev mode. |
@@ -77,16 +81,17 @@ flowchart LR
 
 | Distribution Format | How `ed-telemetry` Is Included | How `ed-app` Spawns It |
 | :--- | :--- | :--- |
-| **Python package (`uv` / `pip`)** | Pinned runtime dependency in `ed-app`'s `pyproject.toml` (e.g., `ed-telemetry>=1.2.2,<2.0`). | `subprocess.Popen([sys.executable, "-m", "ed_telemetry", ...])` |
+| **Python package (`uv` / `pip`)** | Pinned runtime dependency in `ed-app`'s `pyproject.toml` (e.g., `ed-telemetry>=1.4.1,<2.0`). | `subprocess.Popen([sys.executable, "-m", "ed_telemetry", ...])` |
 | **Standalone desktop bundle** | Bundled executable packaged alongside `ed-app`. | `subprocess.Popen([bundled_ed_telemetry_path, ...])` |
 
 **Runtime Supervision Flow (`bootstrap/sidecar.py`):**
 
-1. **`--telemetry-url` omitted (Shipped / Single-Host):** `ed-app` spawns its pinned `ed-telemetry` bound to `127.0.0.1`, polls `/health` until ready, connects `ed-event-client` / `ed-state-client`, and terminates the child process cleanly on shutdown.
+1. **`--telemetry-url` omitted (Shipped / Single-Host):** `ed-app` spawns its pinned `ed-telemetry` bound to `127.0.0.1`, polls `/api/v1/system/health` until ready, connects `ed-event-client` / `ed-state-client`, and terminates the child process cleanly on shutdown.
 2. **`--telemetry-url` provided (Dev / Two-Host):** `ed-app` skips sidecar spawning and connects directly to the specified remote game-host URL.
 3. **Existing local `ed-telemetry` instance:** Because `ed-telemetry` enforces a single-instance lockfile, `ed-app` either attaches to an already-running local instance or binds an ephemeral loopback port.
 
 ## 4. Resolved Topology & Open Questions
 
 * **Repository boundary (Resolved by ADR 0021, ADR 0036, ADR 0046):** `ed-integration-smoke` is strictly the integration, smoke, and analytics workbench. The formal end-product `ed-app` must live in its own dedicated application repository rather than evolving out of `ed-integration-smoke`.
+* **Fleet standards compliance:** When `ed-app` is scaffolded, its CLI, Agent & LLM context (`GEMINI.md`, `AGENTS.md`, `.agents/`), and optional read-only MCP surface must conform to `RFC 0030`–`RFC 0033`.
 * **Open Question:** Should the managed sidecar bind an ephemeral loopback port (`127.0.0.1:0`) discovered via stdout/IPC, or a configurable default port (`127.0.0.1:8080`)?
