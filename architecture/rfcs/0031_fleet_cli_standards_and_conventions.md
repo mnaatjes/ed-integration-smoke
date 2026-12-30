@@ -50,35 +50,37 @@ This RFC extracts those proven practices into **10 binding fleet-wide CLI standa
 2. **`CLI-02` — `clig.dev/#help` Formatting & `help` Subcommand:**
    Root and subcommand help MUST preserve multi-line formatting (e.g., `RawDescriptionHelpFormatter` in `argparse` or equivalent in `typer`), include copy-pasteable `Examples:` and `Docs & Support:` blocks (local docs + GitHub issues URL), list most common commands first, and support `<cli> help [subcommand]` alongside `-h` / `--help`.
 
-3. **`CLI-03` — Standard Global Flags:**
+3. **`CLI-03` — Standard Global Flags & SSoT Version:**
    Every fleet CLI MUST support the canonical global flag set with consistent names and semantics:
-   * `--version`: Print `<package> <version>` and exit `0`.
+   * `-V` / `--version`: Print `<package> <version>` pulled from the package Single Source of Truth (`__version__` / `importlib.metadata.version()`, managed by `bump-my-version` and `pyproject.toml`) and exit `0`. Reserve `-v` strictly for `--verbose`.
    * `--json`: Emit valid machine-readable JSON to `stdout`.
    * `--plain`: Emit unstyled, line-oriented plain text to `stdout` (pipe-safe for `grep`/`awk`).
    * `-q` / `--quiet`: Suppress non-essential `stdout` status output (errors remain on `stderr`).
    * `-v` / `--verbose`: Enable developer diagnostics (subcommand args, timings, inline tracebacks).
    * `--no-color`: Explicitly disable ANSI escape sequences.
 
-### 3.2 Output Modes, TTY Gating, and Display (`CLI-04`–`CLI-07`)
+### 3.2 Output Modes, Color Palette, and Display (`CLI-04`–`CLI-07`)
 
 4. **`CLI-04` — Deterministic Output Mode Precedence:**
    Output mode resolution MUST follow the strict precedence order: `--json` > `--plain` > `--quiet` > `rich` (default interactive mode). Data goes to `stdout`; diagnostics, progress, and errors go to `stderr`.
 
-5. **`CLI-05` — Color & Animation Gating:**
-   ANSI color MUST be disabled automatically when the target stream (`stdout` or `stderr`, checked independently) is not a TTY, `NO_COLOR` is set and non-empty, `TERM=dumb`, or `--no-color` is passed. `rich.live.Live` refresh loops and progress bars MUST be disabled whenever `stdout` is not a TTY or `--json`, `--plain`, or `--quiet` is active.
+5. **`CLI-05` — Semantic Color Palette & TTY/Animation Gating:**
+   Interactive Rich output MUST use the standard semantic palette (`ok`/`pass`: `bold green`, `warn`: `yellow`, `err`: `bold red`, `info`/`accent`: `cyan`, `muted`/`ts`: `dim`, `label`: `bold white`). ANSI color MUST be disabled automatically when the target stream (`stdout` or `stderr`, checked independently) is not a TTY, `NO_COLOR` is set and non-empty, `TERM=dumb`, or `--no-color` is passed. `rich.live.Live` refresh loops and progress bars MUST be disabled whenever `stdout` is not a TTY or `--json`, `--plain`, or `--quiet` is active.
 
-6. **`CLI-06` — ASCII-Only Status Tokens (No Emojis):**
-   Status indicators MUST use plain ASCII tokens (`[OK]`, `[WARN]`, `[ERR]`, `[INFO]`) rather than emojis, ensuring legibility across SSH terminals, logs, and plain-text captures.
+6. **`CLI-06` — Strict No-Emojis Rule & ASCII-Only Tokens:**
+   Emojis are strictly prohibited across all CLI help text, prompts, status lines, tables, and error output. Status badges MUST use plain ASCII tokens (`[OK]`, `[WARN]`, `[ERR]`, `[INFO]`) and multi-item checklists/trees MUST use ASCII checkboxes (`[x]`, `[ ]`), ensuring legibility across SSH terminals, logs, and plain-text captures.
 
-7. **`CLI-07` — Borderless Copy-Pasteable Tables:**
-   Key-value and summary tables MUST prefer borderless formatting (`box=None`, `pad_edge=False`, no box-drawing clutter where copy-paste matters) so operators can copy values cleanly over SSH.
+7. **`CLI-07` — Borderless Tables, Section Rules, and `logfmt` Streams:**
+   * Key-value and summary tables MUST use borderless formatting (`box=None`, `pad_edge=False`, `padding=(0, 2, 0, 0)`) with `Rule` section dividers (`style="accent"`) so operators can copy values cleanly over SSH.
+   * Streaming/event lines MUST follow the `logfmt`-compatible anatomy: `HH:MM:SS [TAG] EventName key=value`.
 
 ### 3.3 Progress, State Transitions, and Errors (`CLI-08`–`CLI-10`)
 
-8. **`CLI-08` — Honest Progress & State Transitions:**
-   * Bounded operations with known total `Y` MUST use a single `X / Y` progress bar (TTY only, cleared on exit).
-   * Open-ended streams MUST use an activity/byte-driven indicator rather than a fake percentage bar.
-   * State-changing commands (start/stop/export) MUST print explicit past-tense completion confirmation (`[OK] Stopped ...`) and a concise next-step hint unless `--quiet` or `--json` is set.
+8. **`CLI-08` — Honest Progress, Dimmed Trees, and State Transitions:**
+   * Bounded operations with known total `Y` MUST use a single `X / Y` progress bar (`transient=True`, TTY only, cleared on exit).
+   * Open-ended streams and brief unknown-duration steps MUST use an event-driven spinner or byte/frame activity indicator rather than a fake percentage bar.
+   * Multi-step progress trees MUST render completed steps in `dim` (greyed out) with `[x]` / `[OK]`, active steps highlighted, and pending steps as `[ ]`.
+   * State-changing commands (start/stop/export) MUST print explicit past-tense completion confirmation (`-ing` → `-ed`, e.g., `[OK] Stopped ...`) and a concise next-step hint unless `--quiet` or `--json` is set.
 
 9. **`CLI-09` — Structured Error Rewriting (`stderr` + Exit Codes):**
    `main()` MUST wrap command dispatch in an error boundary that catches expected operational failures (`FileNotFoundError`, `RuntimeError`, config/YAML parse errors, connection errors) and prints a concise `stderr` message stating cause + concrete remediation, without raw Python tracebacks unless `--verbose` is passed. Use exit `0` for success, `1` for operational/runtime failures, and `2` for CLI usage/argument errors.
