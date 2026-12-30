@@ -96,6 +96,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Path to write JSON audit report (default: .local/mcp_audit.json).",
     )
     parser.add_argument(
+        "--package",
+        default=None,
+        help="Audit a single MCP target package (e.g. ed-integration-smoke).",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit with code 1 if any MCP-* finding is reported.",
@@ -109,9 +114,18 @@ def main(argv: list[str] | None = None) -> int:
     smoke_repo = Path(__file__).resolve().parents[1]
     inspect_script = smoke_repo / "scripts" / "inspect_mcp.py"
 
+    targets = (args.package,) if args.package else MCP_TARGET_PACKAGES
+    if args.package and args.package not in MCP_TARGET_PACKAGES:
+        print(
+            f"[ERR] {args.package} is not an MCP target package ({MCP_TARGET_PACKAGES}).",
+            file=sys.stderr,
+        )
+        return 1
+
+    inspect_args = ["--package", args.package] if args.package else ["--all"]
     # Refresh dossiers via subprocess to honor INV-WB-SEG-01 script independence
     proc = subprocess.run(
-        [sys.executable, str(inspect_script), "--all"],
+        [sys.executable, str(inspect_script), *inspect_args],
         cwd=smoke_repo,
         capture_output=True,
         text=True,
@@ -122,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     results: list[PackageMcpAudit] = []
-    for pkg in MCP_TARGET_PACKAGES:
+    for pkg in targets:
         dossier_path = smoke_repo / ".local" / f"mcp_dossier_{pkg}.json"
         dossier = json.loads(dossier_path.read_text(encoding="utf-8"))
         results.append(_audit_from_dossier(dossier))

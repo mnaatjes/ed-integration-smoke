@@ -49,3 +49,9 @@ jobs:
 
       - name: Run Fleet CLI Audit (Strict Mode)
         run: .venv/bin/python scripts/audit_clis.py --strict
+
+      - name: Run Agent Context Audit (Self, Strict Mode)
+        run: .venv/bin/python scripts/audit_agent_context.py --package ed-integration-smoke --strict
+
+      - name: Run MCP Audit (Self, Strict Mode)
+        run: .venv/bin/python scripts/audit_mcp.py --package ed-integration-smoke --strict
