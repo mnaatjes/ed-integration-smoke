@@ -89,13 +89,16 @@ This RFC establishes **10 binding Agent & LLM Context standards (`CTX-01`–`CTX
 8. **`CTX-08` — No Stale Paths or Dead Symbols:**
    Every file path, script path, and module name referenced in `GEMINI.md`, `AGENTS.md`, `.agents/rules/`, or `.agents/skills/` MUST resolve to an existing path in the repository.
 
-### 4.3 Formatting, Linting & CI Enforcement (`CTX-09`–`CTX-10`)
+### 4.3 Formatting, Packaging & CI Enforcement (`CTX-09`–`CTX-11`)
 
 9. **`CTX-09` — Markdown Hygiene & Secret-Free Context:**
    All `GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`, and `SKILL.md` files MUST use explicit fenced code block language identifiers (`bash`, `yaml`, `text`), zero raw secrets/tokens, and pass pre-commit whitespace/EOF/YAML checks.
 
-10. **`CTX-10` — Centralized CI Gate (`audit_agent_context.py --strict`):**
-    `ed-integration-smoke` MUST enforce `CTX-01`–`CTX-09` across all 12 `ed-*` repositories via `scripts/audit_agent_context.py` (warning mode initially, `--strict` once all 12 repos align), optionally integrating `skill-validator` (`agentskills.io`) when available.
+10. **`CTX-10` — Git-Tracked Repo Context, Excluded from Wheels:**
+    `GEMINI.md`, `AGENTS.md`, `.agents/rules/`, and `.agents/skills/` MUST be tracked in git (never ignored in `.gitignore`), while machine-local overrides (`GEMINI.local.md`, `.local/`, `.gemini/`) MUST be `.gitignore`d. Built Python wheels MUST NOT ship `.agents/`, `GEMINI.md`, or `AGENTS.md` inside `site-packages` (enforced via `src/`-only packaging in `pyproject.toml`, `git check-ignore`, and wheel-contents verification in `audit_agent_context.py`).
+
+11. **`CTX-11` — Centralized CI Gate (`audit_agent_context.py --strict`):**
+    `ed-integration-smoke` MUST enforce `CTX-01`–`CTX-10` across all 12 `ed-*` repositories via `scripts/audit_agent_context.py` (warning mode initially, `--strict` once all 12 repos align), optionally integrating `skill-validator` (`agentskills.io`) when available.
 
 ---
 
