@@ -13,12 +13,25 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import Any
 
 DEFAULT_OUT_DIR = Path(".local")
 _CODEGEN_SCRIPT_HINTS = ("extract_models.py", "compile_catalogs.py")
+_FORBIDDEN_WHEEL_PREFIXES = (
+    "tools/",
+    "scripts/",
+    "rules/",
+    "schemas/",
+    "tests/",
+    "docs/",
+    "architecture/",
+    ".agents/",
+)
+_FORBIDDEN_WHEEL_FILES = ("GEMINI.md", "AGENTS.md")
 
 
 def _discover_repos(workspace_root: Path, *, package: str | None) -> list[Path]:
@@ -105,7 +118,12 @@ def _inspect_tools_dir(repo: Path) -> list[dict[str, Any]]:
 
 def _inspect_workflows(repo: Path) -> dict[str, Any]:
     wf_dir = repo / ".github" / "workflows"
-    has_uv_invariants_yml = (wf_dir / "uv_invariants.yml").is_file()
+    uv_inv_path = wf_dir / "uv_invariants.yml"
+    has_uv_invariants_yml = uv_inv_path.is_file()
+    has_uv_invariants_wheel_check = False
+    if has_uv_invariants_yml:
+        uv_inv_text = uv_inv_path.read_text(encoding="utf-8")
+        has_uv_invariants_wheel_check = "uv build --wheel" in uv_inv_text
     ci_path = wf_dir / "ci.yml"
     uv_sync_lines: list[str] = []
     ci_all_locked = False
@@ -128,10 +146,62 @@ def _inspect_workflows(repo: Path) -> dict[str, Any]:
     return {
         "has_ci_yml": ci_path.is_file(),
         "has_uv_invariants_yml": has_uv_invariants_yml,
+        "has_uv_invariants_wheel_check": has_uv_invariants_wheel_check,
         "uv_sync_lines": uv_sync_lines,
         "ci_all_locked": ci_all_locked,
         "ci_has_all_packages": ci_has_all_packages,
         "ci_covers_tools_qa": ci_covers_tools_qa,
+    }
+
+
+def _inspect_built_wheel(repo: Path, pkg_mod: str) -> dict[str, Any]:
+    """Build a wheel into a temp directory and inspect its zip entries."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        proc = subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", tmpdir],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return {
+                "checked": True,
+                "build_ok": False,
+                "build_error": err,
+                "unexpected_entries": [],
+                "forbidden_entries": [],
+            }
+        wheels = sorted(Path(tmpdir).glob("*.whl"))
+        if not wheels:
+            return {
+                "checked": True,
+                "build_ok": False,
+                "build_error": "No .whl file produced by uv build --wheel",
+                "unexpected_entries": [],
+                "forbidden_entries": [],
+            }
+        with zipfile.ZipFile(wheels[0]) as zf:
+            names = zf.namelist()
+
+    unexpected: list[str] = []
+    forbidden: list[str] = []
+    for entry in names:
+        top = entry.split("/", 1)[0]
+        if not entry.startswith(f"{pkg_mod}/") and not top.endswith(".dist-info"):
+            unexpected.append(entry)
+        if entry.startswith(_FORBIDDEN_WHEEL_PREFIXES) or top in _FORBIDDEN_WHEEL_FILES:
+            forbidden.append(entry)
+        elif any(f"/{f}" in entry or entry.endswith(f"/{f}") for f in _FORBIDDEN_WHEEL_FILES):
+            forbidden.append(entry)
+
+    return {
+        "checked": True,
+        "build_ok": True,
+        "build_error": "",
+        "unexpected_entries": sorted(set(unexpected)),
+        "forbidden_entries": sorted(set(forbidden)),
     }
 
 
@@ -170,7 +240,12 @@ def _find_codegen_in_scripts(repo: Path) -> list[str]:
     return hits
 
 
-def inspect_repo(repo: Path, *, skip_lock_check: bool = False) -> dict[str, Any]:
+def inspect_repo(
+    repo: Path,
+    *,
+    skip_lock_check: bool = False,
+    skip_wheel_check: bool = False,
+) -> dict[str, Any]:
     """Inspect a single ed-* repository and return its uv dossier dict."""
     pyproject_data = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject_data.get("project", {})
@@ -208,6 +283,18 @@ def inspect_repo(repo: Path, *, skip_lock_check: bool = False) -> dict[str, Any]
     else:
         lock_check_ok, lock_check_error = _run_uv_lock_check(repo)
 
+    pkg_mod = repo.name.replace("-", "_")
+    if skip_wheel_check or repo.name == "ed-integration-smoke":
+        built_wheel: dict[str, Any] = {
+            "checked": False,
+            "build_ok": True,
+            "build_error": "",
+            "unexpected_entries": [],
+            "forbidden_entries": [],
+        }
+    else:
+        built_wheel = _inspect_built_wheel(repo, pkg_mod)
+
     tools_members = _inspect_tools_dir(repo)
     tool_pkg_names = {
         str(m["package_name"]).lower() for m in tools_members if m.get("package_name")
@@ -234,6 +321,7 @@ def inspect_repo(repo: Path, *, skip_lock_check: bool = False) -> dict[str, Any]
         "local_path_overrides": local_path_overrides,
         "wheel_packages": wheel_packages,
         "setuptools_where": setuptools_where,
+        "built_wheel": built_wheel,
         "workflows": _inspect_workflows(repo),
         "local_gates": _inspect_local_gates(repo),
         "codegen_in_scripts": _find_codegen_in_scripts(repo),
@@ -259,6 +347,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Skip executing `uv lock --check` (useful in offline unit tests).",
     )
+    parser.add_argument(
+        "--skip-wheel-check",
+        action="store_true",
+        help="Skip executing `uv build --wheel` inspection (useful in offline unit tests).",
+    )
     return parser.parse_args(argv)
 
 
@@ -276,7 +369,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     for repo in repos:
-        dossier = inspect_repo(repo, skip_lock_check=args.skip_lock_check)
+        dossier = inspect_repo(
+            repo,
+            skip_lock_check=args.skip_lock_check,
+            skip_wheel_check=args.skip_wheel_check,
+        )
         out_path = out_dir / f"uv_dossier_{repo.name}.json"
         payload = json.dumps(dossier, indent=2) + "\n"
         out_path.write_text(payload, encoding="utf-8")
