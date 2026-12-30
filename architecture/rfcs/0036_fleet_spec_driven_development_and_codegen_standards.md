@@ -86,6 +86,20 @@ my-python-package/
 3. **Human-in-the-Loop (HitL) Spec Lock:** Review candidates and commit explicit human decisions into `rules/` (`rules/providers.yaml`, `rules/reducers/*.yaml`, `rules/overrides.toml`). Never embed HitL overrides inside generator code.
 4. **Deterministic Build & Drift Verification:** Run `<tool> build` to emit `src/<pkg>/_generated/` and `docs/reference/derived/`, then run `<tool> check` in CI so any un-regenerated spec change or hand-edit to `_generated/` fails the PR.
 
+```mermaid
+flowchart TD
+    A["1. Data & Spec Ingestion (APIs, Logs, OpenAPI, TS AST)"] --> B["2. Acquire & Profile (tools/ sync, infer, mine, score)"]
+    B --> C["3. Candidate Review Reports (derived/*_review.md)"]
+    C --> D{"4. Human-in-the-Loop (HitL) Gate: Approve & Lock Specs"}
+    D -->|"Authoritative Specs"| E["rules/*.yaml, rules/*.toml, schemas/"]
+    E --> F["5. Deterministic Compiler (tools/* build)"]
+    F --> G["src/<pkg>/_generated/ (DO NOT EDIT BY HAND)"]
+    F --> H["docs/reference/derived/"]
+    G --> I["Hand-Written core/ & adapters/ (Composition)"]
+    E --> J["6. CI Gates (<tool> check, pytest, UV-12/UV-13 .whl check)"]
+    G --> J
+```
+
 ### 4.2 Guarding Against the Three Types of Spec Drift
 
 | Drift Type | What Breaks | CI Gate |
