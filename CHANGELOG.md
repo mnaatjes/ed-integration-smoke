@@ -8,10 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Fleet `uv` Workspace & Lockfile Compliance (`RFC 0035`):**
+  - Added `scripts/inspect_uv.py`, `scripts/audit_uv.py` (`UV-01`..`UV-11`), and `tests/unit/test_uv_audit.py` (`PR #116`).
+  - Added `.github/workflows/uv_invariants.yml` PR gate and `.pre-commit-config.yaml` `uv lock --check` hook (`PR #117`).
+- **CI Fleet Audits & CLI Behavioral Contracts:**
+  - Integrated strict self-audits into `.github/workflows/ci.yml` and cross-repo fleet audits into `.github/workflows/fleet_audit.yml` (`PR #112`).
+  - Added `KeyboardInterrupt` exit `130` in `scripts/session.py`, `tests/unit/test_cli_contracts.py`, and behavioral probes in `scripts/audit_clis.py` (`PR #113`).
 - **Fleet MCP Compliance & Workbench Server (`RFC 0033`):**
   - Added `scripts/inspect_mcp.py` and `scripts/audit_mcp.py` fleet MCP capability & contract gate (`PR #110`).
   - Added read-only workbench MCP server (`scripts/mcp_server.py`), offline unit tests (`tests/unit/test_mcp_server.py`), and `docs/reference/mcp_server.md` (`PR #111`).
-  - Bumped `ed-telemetry` (`v1.4.0`) and `ed-harness` (`v0.10.0`) pins in `pyproject.toml`.
+  - Bumped `ed-telemetry` (`v1.4.1`) and `ed-harness` (`v0.10.0`) pins in `pyproject.toml`.
 - **Event Counts & Sequence Latency Analyzers (`ADR 0049`):**
   - Added `EventCountsAnalyzer` (`event-counts`, `src/analyzers/event_counts.py`) emitting `analyzer_event_total` running totals and per-category/source/topic summaries (PR #82, PR #83).
   - Added `SequenceLatencyAnalyzer` (`sequence-latency`, `src/analyzers/sequence_latency.py`) emitting `analyzer_sequence_latency_ms`, latency-spike findings, and `p95_ms`/`avg_ms`/`max_ms` stream summaries ([ADR 0049](architecture/adr/0049_sequence_latency_analyzer.md), PR #86).
