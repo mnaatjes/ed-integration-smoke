@@ -314,6 +314,17 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
             )
         )
 
+    bare_v = _run_probe(cmd, ["-v"], repo_root)
+    probes["-v"] = bare_v
+    if bare_v.timed_out or bare_v.returncode != 0:
+        findings.append(
+            CliFinding(
+                "CLI-01",
+                "WARN",
+                f"Bare -v invocation failed (exit={bare_v.returncode}, timeout={bare_v.timed_out})",
+            )
+        )
+
     # CLI-02: clig.dev/#help formatting, Examples:, Docs/Issues, help subcommand
     help_text = help_flag.stdout + "\n" + help_flag.stderr
     if help_flag.returncode != 0:
@@ -465,6 +476,24 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
         )
 
     docs_audit = _audit_docs(spec, repo_root, cmd, help_text)
+    for subcmd in docs_audit.subcommands:
+        sub_probe = _run_probe(cmd, [subcmd, "--help"], repo_root)
+        if sub_probe.timed_out or sub_probe.returncode != 0:
+            findings.append(
+                CliFinding(
+                    "CLI-02",
+                    "WARN",
+                    f"Subcommand '{subcmd} --help' failed (exit={sub_probe.returncode})",
+                )
+            )
+
+    pkg_root = repo_root if spec.package == repo_root.name else repo_root.parent / spec.package
+    if pkg_root.is_dir():
+        cli_tests = list((pkg_root / "tests").rglob("test_cli*.py"))
+        if not cli_tests:
+            findings.append(
+                CliFinding("CLI-09", "WARN", "Missing offline tests/**/test_cli*.py suite")
+            )
 
     return PackageCliAudit(
         package=spec.package,
