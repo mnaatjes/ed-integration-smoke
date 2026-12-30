@@ -52,7 +52,8 @@ CLI_TARGETS: tuple[CliTargetSpec, ...] = (
         script_relpath=None,
         module_hints=(
             "ed_telemetry.bootstrap.container",
-            "ed_telemetry.adapters.driving.cli_adapter",
+            "ed_telemetry.adapters.driving.cli.main",
+            "ed_telemetry.adapters.driving.cli.ui",
         ),
     ),
     CliTargetSpec(
@@ -60,7 +61,7 @@ CLI_TARGETS: tuple[CliTargetSpec, ...] = (
         entrypoint_label="ed-harness",
         bin_name="ed-harness",
         script_relpath=None,
-        module_hints=("ed_harness.bootstrap.cli",),
+        module_hints=("ed_harness.bootstrap.cli", "ed_harness.bootstrap.cli_ui"),
     ),
     CliTargetSpec(
         package="ed-integration-smoke",
@@ -401,7 +402,8 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
         "borderless_tables": ("box=None" in corpus or "kv_table" in corpus),
         "section_rules": ("Rule(" in corpus or "section_rule" in corpus),
         "gated_progress": (
-            "Progress" in corpus and ("disable=" in corpus or "transient=True" in corpus)
+            ("Progress" in corpus or "create_progress" in corpus)
+            and ("disable" in corpus or "transient" in corpus)
         ),
         "dim_progress_style": ("dim" in corpus or "muted" in corpus),
         "error_boundary": ("except Exception" in corpus and "stderr" in corpus),

@@ -46,3 +46,6 @@ jobs:
 
       - name: Run Fleet Facade Audit (Strict Mode)
         run: .venv/bin/python scripts/audit_facades.py --strict
+
+      - name: Run Fleet CLI Audit (Strict Mode)
+        run: .venv/bin/python scripts/audit_clis.py --strict
