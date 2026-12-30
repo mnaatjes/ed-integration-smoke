@@ -63,6 +63,9 @@ def _find_mcp_files(repo: Path) -> list[Path]:
     mcp_dir = repo / "src" / pkg_mod / "adapters" / "driving" / "mcp"
     if mcp_dir.is_dir():
         candidates.extend(sorted(mcp_dir.rglob("*.py")))
+    mcp_flat = repo / "src" / pkg_mod / "adapters" / "driving" / "mcp_server.py"
+    if mcp_flat.is_file():
+        candidates.append(mcp_flat)
     wb_server = repo / "scripts" / "mcp_server.py"
     if wb_server.is_file():
         candidates.append(wb_server)
