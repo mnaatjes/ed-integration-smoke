@@ -74,7 +74,7 @@ With Python facades (`RFC 0030`), CLIs (`RFC 0031`), and Agent & LLM Context (`R
 7. **`MCP-07` — Zero Secrets in Tool Schemas or Responses:**
    MCP tools MUST never accept or return raw API keys, bearer tokens, credentials file paths, or `.env` secrets. Authentication to `ed-telemetry` MUST be resolved server-side via environment variables (`ED_TELEMETRY_API_KEY`) or local credentials stores and redacted in any error output.
 
-### 3.4 Testing, CI & Fleet Governance (`MCP-08`–`MCP-10`)
+### 3.4 Testing, CI & Fleet Governance (`MCP-08`–`MCP-11`)
 
 8. **`MCP-08` — Offline In-Memory `pytest` Suite (`tests/unit/test_mcp_server.py`):**
    Every package exposing an MCP server MUST ship offline `pytest` tests verifying:
@@ -88,7 +88,10 @@ With Python facades (`RFC 0030`), CLIs (`RFC 0031`), and Agent & LLM Context (`R
 10. **`MCP-10` — Centralized Fleet Audit & Dossier (`audit_mcp.py` + `inspect_mcp.py`):**
     `ed-integration-smoke` MUST provide:
     * `scripts/inspect_mcp.py`: Scans `ed-telemetry`, `ed-harness`, and `ed-integration-smoke` for `[mcp]` extras, `ed-*-mcp` entrypoints, registered tools/schemas, limit caps, and `test_mcp_*.py` coverage into `.local/mcp_dossier_<pkg>.json`.
-    * `scripts/audit_mcp.py`: Validates `MCP-01`–`MCP-09` across those 3 packages, prints a Rich summary table (`PASS`/`WARN`), and supports `--strict` (exit `1`) for CI gating.
+    * `scripts/audit_mcp.py`: Validates `MCP-01`–`MCP-09` and `MCP-11` across those 3 packages, prints a Rich summary table (`PASS`/`WARN`), and supports `--strict` (exit `1`) for CI gating.
+
+11. **`MCP-11` — Deterministic Capability Coverage (`[MCP-COV]`):**
+    To prevent silent omissions, `scripts/inspect_mcp.py` MUST aggregate all discovered driving ports (`src/<pkg>/core/ports/driving/` + `.local/facade_dossier_<pkg>.json`), CLI subcommands (`.local/cli_audit_dossier.json`), and skills (`.local/skills_dossier_<pkg>.json`). Every capability MUST be explicitly classified in `.local/mcp_dossier_<pkg>.json` (and the adapter manifest) as either `exposed` (mapped to an `@mcp.tool()`) or `excluded` with an explicit reason (`mutating_lifecycle`, `secret_handling`, `destructive`, `unbounded_stream`). `scripts/audit_mcp.py` MUST fail `--strict` with `[MCP-COV]` if any discovered capability is unclassified.
 
 ---
 
