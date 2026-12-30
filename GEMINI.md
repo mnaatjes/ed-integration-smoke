@@ -42,3 +42,12 @@ The project uses a local virtual environment located at `.venv/` in the reposito
 * **Eliminate Jargon:** Avoid dense technical jargon where simpler phrasing communicates the concept clearly.
 * **Define Terms Upfront:** When technical terms, abbreviations, or domain-specific names are used, define them clearly within the explanation.
 
+---
+
+## 5. Public Surfaces & Availability
+
+* **Facade:** None (integration workbench, not a library)
+* **CLI:** `scripts/session.py` (`live`, `replay`, `export`, `down`, `status`, `tail`, `help`)
+* **MCP:** None
+* **Docs:** `docs/reference/session_cli_and_config.md`, `architecture/rfcs/0030_fleet_facade_standards_and_invariants.md`, `architecture/rfcs/0031_fleet_cli_standards_and_conventions.md`
+
