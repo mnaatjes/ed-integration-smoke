@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import os
 import signal
@@ -549,6 +550,17 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argumen
         ),
         epilog=_ROOT_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    try:
+        pkg_version = importlib.metadata.version("ed-integration-smoke")
+    except importlib.metadata.PackageNotFoundError:
+        pkg_version = "unknown"
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"ed-integration-smoke {pkg_version}",
+        help="Show package version and exit",
     )
     sub = parser.add_subparsers(dest="command", required=False)
 
