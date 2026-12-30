@@ -145,7 +145,9 @@ def _audit_repo(repo: Path) -> RepoContextAudit:
             ContextFinding("CTX-05", "WARN", "Missing .agents/skills/verify-all/SKILL.md")
         )
     if skills_dir.is_dir():
-        for skill_subdir in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
+        for skill_subdir in sorted(
+            p for p in skills_dir.iterdir() if p.is_dir() and not p.is_symlink()
+        ):
             skills_count += 1
             skill_md = skill_subdir / "SKILL.md"
             if not skill_md.is_file():
