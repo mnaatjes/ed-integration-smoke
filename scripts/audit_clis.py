@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.metadata
 import os
 import re
 import subprocess
@@ -22,7 +23,7 @@ from rich.table import Table
 
 DEFAULT_DOSSIER_PATH = Path(".local/cli_audit_dossier.json")
 GLOBAL_FLAGS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("--version", ("--version",)),
+    ("-V/--version", ("-V", "--version")),
     ("--json", ("--json",)),
     ("--plain", ("--plain",)),
     ("-q/--quiet", ("-q", "--quiet")),
@@ -66,7 +67,12 @@ CLI_TARGETS: tuple[CliTargetSpec, ...] = (
         entrypoint_label="scripts/session.py",
         bin_name=None,
         script_relpath="scripts/session.py",
-        module_hints=("scripts.session", "scripts.lib.ui.console", "scripts.lib.ui.components"),
+        module_hints=(
+            "scripts.session",
+            "scripts.lib.ui.console",
+            "scripts.lib.ui.components",
+            "scripts.lib.ui.theme",
+        ),
     ),
 )
 
@@ -260,12 +266,38 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
             )
         )
 
-    if "--version" not in missing_flags:
+    if "-V/--version" not in missing_flags:
+        if "-V" not in help_text or "--version" not in help_text:
+            findings.append(
+                CliFinding(
+                    "CLI-03",
+                    "WARN",
+                    "Both -V and --version must be exposed (reserving -v for --verbose)",
+                )
+            )
         ver_probe = _run_probe(cmd, ["--version"], repo_root)
+        short_ver_probe = _run_probe(cmd, ["-V"], repo_root)
         probes["--version"] = ver_probe
+        probes["-V"] = short_ver_probe
+        try:
+            expected_ver = importlib.metadata.version(spec.package)
+        except importlib.metadata.PackageNotFoundError:
+            expected_ver = ""
         if ver_probe.returncode != 0 or not ver_probe.stdout.strip():
             findings.append(
                 CliFinding("CLI-03", "WARN", f"--version exited {ver_probe.returncode}")
+            )
+        elif expected_ver and expected_ver not in ver_probe.stdout:
+            findings.append(
+                CliFinding(
+                    "CLI-03",
+                    "WARN",
+                    f"--version output does not match SSoT version {expected_ver}",
+                )
+            )
+        if short_ver_probe.returncode != 0:
+            findings.append(
+                CliFinding("CLI-03", "WARN", f"-V exited {short_ver_probe.returncode}")
             )
 
     corpus = _load_source_corpus(spec, repo_root)
@@ -275,12 +307,18 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
             or ("--json" in corpus and "--plain" in corpus and "--quiet" in corpus)
         ),
         "color_tty_gating": ("NO_COLOR" in corpus and ("TERM" in corpus or "no_color" in corpus)),
+        "semantic_palette": (
+            "WORKBENCH_THEME" in corpus
+            or ("bold green" in corpus and "bold red" in corpus and "dim" in corpus)
+        ),
         "ascii_status_tokens": ("[OK]" in corpus or "STATUS_TOKENS" in corpus),
         "no_emojis": not bool(EMOJI_RE.search(help_text) or EMOJI_RE.search(corpus)),
         "borderless_tables": ("box=None" in corpus or "kv_table" in corpus),
+        "section_rules": ("Rule(" in corpus or "section_rule" in corpus),
         "gated_progress": (
             "Progress" in corpus and ("disable=" in corpus or "transient=True" in corpus)
         ),
+        "dim_progress_style": ("dim" in corpus or "muted" in corpus),
         "error_boundary": ("except Exception" in corpus and "stderr" in corpus),
         "error_log_and_issues": (".local/logs" in corpus or "_error_" in corpus)
         and ("issues" in corpus.lower()),
@@ -294,9 +332,13 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
                 "Missing OutputMode / deterministic --json > --plain > --quiet precedence",
             )
         )
-    if not signals["color_tty_gating"]:
+    if not signals["color_tty_gating"] or not signals["semantic_palette"]:
         findings.append(
-            CliFinding("CLI-05", "WARN", "Missing NO_COLOR / TERM=dumb / --no-color TTY gating")
+            CliFinding(
+                "CLI-05",
+                "WARN",
+                "Missing semantic palette or NO_COLOR / TERM=dumb / --no-color TTY gating",
+            )
         )
     if not signals["no_emojis"]:
         findings.append(
@@ -306,14 +348,20 @@ def _audit_target(spec: CliTargetSpec, repo_root: Path) -> PackageCliAudit:
         findings.append(
             CliFinding("CLI-06", "WARN", "Missing ASCII status tokens ([OK]/[WARN]/[ERR])")
         )
-    if not signals["borderless_tables"]:
-        findings.append(
-            CliFinding("CLI-07", "WARN", "Missing borderless table helper (box=None / kv_table)")
-        )
-    if not signals["gated_progress"]:
+    if not signals["borderless_tables"] or not signals["section_rules"]:
         findings.append(
             CliFinding(
-                "CLI-08", "WARN", "Missing TTY-gated Progress helper (disable= / transient=True)"
+                "CLI-07",
+                "WARN",
+                "Missing borderless table helper (box=None / kv_table) or Rule dividers",
+            )
+        )
+    if not signals["gated_progress"] or not signals["dim_progress_style"]:
+        findings.append(
+            CliFinding(
+                "CLI-08",
+                "WARN",
+                "Missing TTY-gated Progress helper (disable= / transient=True) or dim styling",
             )
         )
     if not signals["error_boundary"]:
