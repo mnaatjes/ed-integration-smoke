@@ -298,6 +298,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ed-connector"
+version = "0.2.1"
+source = { git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.1#3dc2e34b133cf203f8c13dee1c8db6ef925d8ca7" }
+dependencies = [
+    { name = "ed-translator" },
+    { name = "ed-transport" },
+]
+
+[[package]]
 name = "ed-event-client"
 version = "0.3.0"
 source = { git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.1#09df90aeb46717d1cbf2a99d4921dd3bc1a0f069" }
@@ -325,6 +334,7 @@ source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
     { name = "ed-client-core" },
+    { name = "ed-connector" },
     { name = "ed-event-client" },
     { name = "ed-harness", extra = ["otel"] },
     { name = "ed-models" },
@@ -353,6 +363,7 @@ dev = [
 requires-dist = [
     { name = "duckdb", specifier = ">=1.1.0" },
     { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?tag=v0.2.1" },
+    { name = "ed-connector", git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.1" },
     { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.1" },
     { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.8.1" },
     { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.2" },
