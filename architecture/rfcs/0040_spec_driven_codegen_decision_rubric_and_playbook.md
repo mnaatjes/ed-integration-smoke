@@ -53,6 +53,8 @@ flowchart TD
 
 ### Phase 0: Workspace & Boundary Setup (Once Per Repository)
 
+* **Tooling (`RFC 0036`):** `uv` (`[tool.uv.workspace]`), `hatchling`, and `specify-cli` / `OpenSpec` (or `RFC 0032` `GEMINI.md` + `.agents/` constitution).
+
 1. Declare `[tool.uv.workspace] members = ["tools/*"]` in root `pyproject.toml`.
 2. Verify `[tool.hatch.build.targets.wheel] packages = ["src/<pkg>"]` (or `setuptools` `where = ["src"]`) so `tools/`, `rules/`, `schemas/`, and `data/` never enter `.whl` (`RFC 0035` `UV-05`, `UV-12`, `UV-13`).
 3. Ensure `.local/` is in `.gitignore`.
@@ -61,36 +63,42 @@ flowchart TD
 
 ### Phase 1: Source Background Data & Contracts *(Skip if Single-Stage with existing schema)*
 
-| Need | Where It Goes | Action |
-| :--- | :--- | :--- |
-| Raw gameplay logs, SQLite snapshots, or bulk API dumps | **`.local/staged/`** *(gitignored)* | Write or run a staging controller (`tools/<pkg>-data-sync/`) to fetch/snapshot raw data locally with a manifest. |
-| External OpenAPI, JSON Schema, or upstream IDL/AST | **`schemas/<provider>/`** *(tracked)* | Commit the formal contract (or infer one from `.local/` samples into `schemas/`). |
+| Need | Where It Goes | Recommended Tooling (`RFC 0036`) | Action |
+| :--- | :--- | :--- | :--- |
+| Raw gameplay logs, SQLite snapshots, or bulk API dumps | **`.local/staged/`** *(gitignored)* | `ed-data-sync` / `ed-api-sync` | Write or run a staging controller to fetch/snapshot raw data locally with a manifest. |
+| External OpenAPI, JSON Schema, or upstream IDL/AST | **`schemas/<provider>/`** *(tracked)* | `spectral` (linting), `ed-schema-infer`, `ed-api-sync verify` | Commit the formal contract (or infer one from `.local/` samples into `schemas/`). |
 
 ---
 
 ### Phase 2: Build Intermediate Representations (IRs) *(Pattern B Multi-Stage Only)*
+
+* **Tooling (`RFC 0036`):** `pydantic` v2 / `ast` extractors (`ed-schema-catalog`, `ed-corpus-miner`, `ed-fidelity-matrix`).
 
 4. **Create Stage Extractors/Profilers (`tools/<stage-a>/`, `tools/<stage-b>/`):**
    * Each package has `pyproject.toml`, `src/`, `tests/`, and a CLI (`build`, `check`, `status`).
    * **Stage A (Schema/AST Extractor):** Scans upstream models/schemas -> writes `data/derived/<stage_a>/*.json`.
    * **Stage B (Empirical Profiler):** Mines `.local/staged/` corpus -> writes `data/derived/<stage_b>/*.json`.
 5. **Create Join/Resolver (`tools/<stage-c-resolver>/`):**
-   * Reads Stage A JSON + Stage B JSON + initial `rules/*.toml`.
+   * Reads Stage A JSON + Stage B JSON + initial `rules/*.yaml` (or `.toml`).
    * Writes joined IR `data/derived/<stage_c>/*.json` (with `input_fingerprints` SHA-256 hashes) **and** human-readable `docs/reference/derived/*_review.md`.
 
 ---
 
 ### Phase 3: Human-in-the-Loop (HitL) Curation Lock
 
+* **Tooling (`RFC 0036`):** `oasdiff` (detect breaking OpenAPI changes before locking), `pyyaml` / `tomllib` + `gate.py` validation.
+
 6. **Inspect Review Artifacts:** Read `docs/reference/derived/*_review.md` (or inferred `schemas/`) to spot collisions (e.g., `ObjectA.Ship` vs. `ObjectC.Ship`), unmapped fields, or precedence ties.
 7. **Author/Update HitL Lock Files (`rules/`):**
-   * Create `rules/overrides.toml`, `rules/providers.yaml`, or `rules/<domain>.yaml`.
-   * Qualify colliding keys (`"ObjectA.Ship" = "PlayerShipType"`).
+   * Create `rules/overrides.yaml` (YAML preferred; `.toml` also supported), `rules/providers.yaml`, or `rules/<domain>.yaml`.
+   * Qualify colliding keys (`"ObjectA.Ship": "PlayerShipType"`).
    * Re-run Stage C `build` (`Pattern B`) to verify zero validation errors in `gate.py`.
 
 ---
 
 ### Phase 4: Synthesize `_generated/` & Compose Runtime Code
+
+* **Tooling (`RFC 0036`):** `datamodel-code-generator` (via `ed-schema` / `ed-dto-compiler`), `openapi-generator`, `pydantic` v2, or domain compilers (`ed-reducer-compiler`).
 
 8. **Create Compiler (`tools/<compiler>/`):**
    * Reads authoritative `schemas/` + `rules/` (Pattern A) **or** joined `data/derived/*.json` + `rules/` (Pattern B).
@@ -98,14 +106,16 @@ flowchart TD
    * Implements `build`, `check` (read-only drift gate), and `status` CLI subcommands.
 9. **Extend via Composition in `src/<pkg>/`:**
    * Import `_generated/` inside `src/<pkg>/core/` or `src/<pkg>/adapters/`.
-   * Never modify `_generated/` files by hand (`ENF-SDD-03`, `SDD-10`).
+   * Never modify `_generated/` files by hand (`ENF-SDD-03`, `ENF-SDD-12`).
 
 ---
 
 ### Phase 5: Wire Verification & CI Gates
 
+* **Tooling (`RFC 0036`):** `pytest`, `schemathesis` (runtime OpenAPI/JSON Schema contract tests), `oasdiff` (PR breaking-change check), `ruff`, `mypy`, `uv build --wheel`.
+
 10. **Compiler Unit Tests:** Add `tools/<name>/tests/test_*.py` covering parsing, `gate.py` validation, and deterministic output (`ENF-SDD-10`).
-11. **Architecture & Drift Tests:** Add `tests/architecture/test_derivation_invariants.py` + `test_wheel_isolation.py`.
+11. **Architecture & Contract Tests:** Add `tests/architecture/test_derivation_invariants.py`, `test_wheel_isolation.py`, and `schemathesis` / `pytest` contract tests where APIs are exposed.
 12. **CI Workflow (`.github/workflows/ci.yml`):** Run `uv sync --all-extras --all-packages --locked`, `ruff`, `mypy`, `pytest` (including `tools/*/tests/`), and `<tool> check` for every compiler/resolver.
 
 ---
