@@ -115,6 +115,16 @@ flowchart TD
     G --> J
 ```
 
+#### HitL Curation Locks Explained
+
+A **HitL curation lock** is **not** a runtime pause/halt instruction and **not** the review report itself — it is the **committed config file** (such as `rules/overrides.toml` or `rules/providers.yaml`) where a human **locks in** approved choices so future compiler runs produce identical output without guessing. Just like `uv.lock` locks package versions so builds never drift, a curation lock in `rules/` locks human domain decisions so future codegen runs never overwrite or flip-flop them.
+
+| Artifact | What It Is | Example |
+| :--- | :--- | :--- |
+| **1. Review Report** *(what the human reads)* | Generated summary of candidates, scores, or ambiguities needing human judgment. | `docs/reference/derived/ed_fidelity_matrix_review.md` |
+| **2. HitL Curation Lock** *(what the human writes/commits)* | Versioned `YAML` or `TOML` file in `rules/` that **locks** the human's decision as an authoritative rule. | `rules/overrides.toml`, `rules/providers.yaml`, `rules/reducers/*.yaml` |
+| **3. Compiled Output** *(what the machine builds)* | Deterministic Python generated from the locked rules. | `src/<pkg>/_generated/*.py` |
+
 ### 4.2 Guarding Against the Three Types of Spec Drift
 
 | Drift Type | What Breaks | CI Gate |
