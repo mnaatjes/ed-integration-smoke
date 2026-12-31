@@ -115,7 +115,7 @@ flowchart TD
     G --> J
 ```
 
-#### HitL Curation Locks Explained
+### 4.2 HitL Curation Locks & Semantic Disambiguation
 
 A **HitL curation lock** is **not** a runtime pause/halt instruction and **not** the review report itself — it is the **committed config file** (such as `rules/overrides.toml` or `rules/providers.yaml`) where a human **locks in** approved choices so future compiler runs produce identical output without guessing. Just like `uv.lock` locks package versions so builds never drift, a curation lock in `rules/` locks human domain decisions so future codegen runs never overwrite or flip-flop them.
 
@@ -125,7 +125,33 @@ A **HitL curation lock** is **not** a runtime pause/halt instruction and **not**
 | **2. HitL Curation Lock** *(what the human writes/commits)* | Versioned `YAML` or `TOML` file in `rules/` that **locks** the human's decision as an authoritative rule. | `rules/overrides.toml`, `rules/providers.yaml`, `rules/reducers/*.yaml` |
 | **3. Compiled Output** *(what the machine builds)* | Deterministic Python generated from the locked rules. | `src/<pkg>/_generated/*.py` |
 
-### 4.2 Guarding Against the Three Types of Spec Drift
+#### Linking Overrides to Entities Without Collisions
+
+When two upstream objects share the same field name with different semantic meanings (for example, `ObjectA.Ship` vs. `ObjectC.Ship`), overrides MUST be **qualified by their source entity path** rather than using bare field names:
+
+```toml
+[qualified_aliases]
+# Disambiguate colliding field names using <SourceObject>.<Field>
+"ObjectA.Ship" = "PlayerShipType"
+"ObjectC.Ship" = "TargetShipType"
+
+[primary_overrides]
+# Lock which authoritative source object wins for a canonical target
+PlayerShipType = "Loadout"
+
+[ignored_properties]
+# Exclude ambiguous or envelope fields globally or per source
+names = ["additional_fields", "event", "timestamp"]
+```
+
+#### Four Curation-Lock Rules
+
+1. **Qualify by Source Entity (`Object.Field`):** Use bare field names only when the semantic meaning is global; use `<SourceObject>.<Field>` whenever meaning depends on context.
+2. **Validate Against the Catalog (`gate.py`):** Before compiling `_generated/`, the tool MUST verify that every qualified entity key in `rules/` exists in the scanned schema catalog (`schema_catalog.json` / `schemas/*.json`), failing fast on typos or upstream renames.
+3. **Separate Meaning, Precedence, and Target:** Keep semantic disambiguation (`[qualified_aliases]`), source precedence (`[primary_overrides]`), and state target mapping (`[mapped_state_paths]`) in distinct tables.
+4. **Keep It Pure Data:** Curation locks contain only declarative `TOML`/`YAML` mappings — never Python code — so both humans and CI drift gates can diff them cleanly.
+
+### 4.3 Guarding Against the Three Types of Spec Drift
 
 | Drift Type | What Breaks | CI Gate |
 | :--- | :--- | :--- |
