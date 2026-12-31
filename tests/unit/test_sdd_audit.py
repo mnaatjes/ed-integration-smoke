@@ -126,6 +126,23 @@ def test_detects_all_enf_sdd_and_gap_violations() -> None:
     assert expected <= rules
 
 
+def test_detects_playbook_checklist_gaps() -> None:
+    """Audit detects RFC 0040 Playbook structural and rule-syntax gaps."""
+    dossier = _compliant_sdd_dossier("ed-playbook-gap")
+    dossier["playbook"] = {
+        "local_gitignored": False,
+        "invalid_rule_files": ["rules/bad.yaml"],
+        "has_derived_docs": False,
+        "core_uses_generated": False,
+        "has_wheel_isolation_test": False,
+        "has_sdd_invariants_test": False,
+    }
+    res = audit_from_dossier(dossier)
+    assert res.passed is False
+    playbook_msgs = [f.message for f in res.findings if f.rule == "PLAYBOOK"]
+    assert len(playbook_msgs) == 6
+
+
 def test_inspect_repo_scans_generated_and_derived(tmp_path: Path) -> None:
     """inspect_repo detects missing _generated banner, forbidden imports, and fingerprints."""
     repo = tmp_path / "ed-demo"
@@ -138,6 +155,9 @@ def test_inspect_repo_scans_generated_and_derived(tmp_path: Path) -> None:
     derived = repo / "data" / "derived" / "stage_a"
     derived.mkdir(parents=True)
     (derived / "ir.json").write_text('{"items": []}\n', encoding="utf-8")
+    (repo / "rules").mkdir()
+    (repo / "rules" / "bad.yaml").write_text("a: [unclosed\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".local/\n", encoding="utf-8")
     (repo / "pyproject.toml").write_text(
         '[project]\nname = "ed-demo"\nversion = "0.1.0"\n',
         encoding="utf-8",
@@ -150,3 +170,5 @@ def test_inspect_repo_scans_generated_and_derived(tmp_path: Path) -> None:
         "src/ed_demo/_generated/models.py -> ed_demo.core"
     ]
     assert dossier["derived_data"]["missing_fingerprints"] == ["data/derived/stage_a/ir.json"]
+    assert dossier["playbook"]["local_gitignored"] is True
+    assert dossier["playbook"]["invalid_rule_files"] == ["rules/bad.yaml"]
