@@ -14,6 +14,8 @@ last_updated_at: "2026-12-30"
   * `architecture/rfcs/0032_fleet_agent_context_standards.md`
   * `architecture/rfcs/0034_fleet_domain_extension_tooling_audit.md`
   * `architecture/rfcs/0035_fleet_uv_workspace_and_lockfile_standards.md`
+  * `architecture/rfcs/0037_universal_spec_driven_codegen_invariants.md`
+  * `architecture/rfcs/0038_multi_stage_derivation_pipeline_standards.md`
 
 ---
 
@@ -98,21 +100,24 @@ my-python-package/
 ### 4.1 The Four-Stage SDD + HitL Codegen Loop
 
 1. **Constitution & Invariants First:** Define architectural boundaries, typing rules, and wheel-isolation constraints (`GEMINI.md`, `.importlinter`, `tests/architecture/`) before writing generators.
-2. **Acquire & Profile (Read-Only Discovery):** Fetch or mine upstream sources (`ed-api-sync`, `ed-schema-infer`, `ed-corpus-miner`, `ed-fidelity-matrix`) to surface candidate schemas and empirical gaps.
+2. **Acquire, Profile & Derive IRs (Multi-Stage Derivation — `RFC 0038`):** When multiple upstream sources must be analyzed before codegen, run extractor/profiler stages over `.local/` corpora and upstream schemas to emit fingerprinted JSON **Intermediate Representations (IRs)** in `data/derived/<stage>/`, then merge them in a Join/Resolver stage (`ed-fidelity-matrix`, `ed-hydration-mapper`) to surface candidate review reports.
 3. **Human-in-the-Loop (HitL) Spec Lock:** Review candidates and commit explicit human decisions into `rules/` (`rules/providers.yaml`, `rules/reducers/*.yaml`, `rules/overrides.toml`). Never embed HitL overrides inside generator code.
-4. **Deterministic Build & Drift Verification:** Run `<tool> build` to emit `src/<pkg>/_generated/` and `docs/reference/derived/`, then run `<tool> check` in CI so any un-regenerated spec change or hand-edit to `_generated/` fails the PR.
+4. **Deterministic Build & Drift Verification:** Run `<tool> build` over the joined IRs and locked `rules/` to emit `src/<pkg>/_generated/` and `docs/reference/derived/`, then run `<tool> check` in CI so any un-regenerated IR, spec change, or hand-edit to `_generated/` fails the PR.
 
 ```mermaid
 flowchart TD
-    A["1. Data & Spec Ingestion (APIs, Logs, OpenAPI, TS AST)"] --> B["2. Acquire & Profile (tools/ sync, infer, mine, score)"]
-    B --> C["3. Candidate Review Reports (derived/*_review.md)"]
+    A["1. Raw Ingestion (.local/ corpora, APIs, OpenAPI, TS AST)"] --> B["2a. Multi-Stage Extract & Profile (tools/ extractors -> data/derived/*.json IRs)"]
+    B --> B2["2b. Join & Resolve IRs (RFC 0038: merge IRs -> data/derived/joined.json)"]
+    B2 --> C["3. Candidate Review Reports (docs/reference/derived/*_review.md)"]
     C --> D{"4. Human-in-the-Loop (HitL) Gate: Approve & Lock Specs"}
-    D -->|"Authoritative Specs"| E["rules/*.yaml, rules/*.toml, schemas/"]
-    E --> F["5. Deterministic Compiler (tools/* build)"]
+    D -->|"Authoritative Locks"| E["rules/*.yaml, rules/*.toml, schemas/"]
+    E --> B2
+    B2 --> F["5. Deterministic Compiler (tools/* build)"]
+    E --> F
     F --> G["src/<pkg>/_generated/ (DO NOT EDIT BY HAND)"]
     F --> H["docs/reference/derived/"]
     G --> I["Hand-Written core/ & adapters/ (Composition)"]
-    E --> J["6. CI Gates (<tool> check, pytest, UV-12/UV-13 .whl check)"]
+    E --> J["6. CI Gates (<tool> check, DER-05 fingerprints, pytest, UV-12/13)"]
     G --> J
 ```
 
