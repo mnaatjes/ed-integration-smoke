@@ -30,13 +30,13 @@ This RFC documents a deterministic survey of all `scripts/` and `tools/` across 
 ### Key Findings
 
 1. **Tooling Concentration:** Spec-Driven Code Generation tooling is concentrated in `ed-models`, `ed-state-client`, `ed-translator`, and `ed-fleet-client`.
-2. **No `src/` Leakage:** Scanning `src/` across all 12 repositories found no misplaced CLI/generator scripts (`ed-schema` codegen is its core library domain; `ed-harness/bootstrap/cli.py` is its application entrypoint).
-3. **Leftover / Misplaced Repo Artifacts:** `ed-translator/scratch/` contains ad-hoc probe/test scripts; `ed-integration-smoke/tools/` is an empty directory; `ed-integration-smoke/prototypes/` contains standalone scripts alongside subpackages.
-4. **Major Coverage Gaps:**
-   * **`ed-models`:** Only bulk TypeScript extraction (`extract_models.py` from hardcoded `kayahr/ed-journal`) and static catalog compilation (`compile_catalogs.py` from hardcoded `EDDI`/`EDMC`); both sit in `scripts/` instead of `tools/` (`UV-10`), lack `--check` drift mode and unit tests, and do not cover `Status.json`/CAPI/third-party models.
-   * **`ed-translator`:** Strong schema/DTO acquisition pipeline (`ed-api-sync` -> `ed-schema-infer` -> `ed-dto-compiler`), but `ed-translation-compiler` only renders Markdown docs (`source_catalog.md`, `supported_apis.md`) — it does **not** compile or scaffold mappers in `core/domain/mappers/`, and has **no** `tests/` directory (`UV-09`).
+2. **No `src/` Leakage (Planned `ed-schema` Decoupling):** Scanning `src/` across all 12 repositories found no misplaced CLI/generator scripts (`ed-harness/bootstrap/cli.py` is its application entrypoint; `ed-schema` currently hosts `datamodel-code-generator` inside `src/`, which is slated for future decoupling outside the core library domain under implemented SDD invariants).
+3. **Leftover / Misplaced Repo Artifacts:** `ed-translator/scratch/` contains ad-hoc probe/test scripts; `ed-integration-smoke/tools/` is currently an empty placeholder (though valid to populate if `prototypes/` or `incubator/` require `uv` workspace codegen tools); `ed-integration-smoke/prototypes/` contains standalone scripts alongside subpackages.
+4. **Major Coverage & Alignment Gaps:**
+   * **`ed-models`:** Only bulk TypeScript extraction (`extract_models.py` from hardcoded `kayahr/ed-journal`) and static catalog compilation (`compile_catalogs.py` from hardcoded `EDDI`/`EDMC`); both sit in `scripts/` instead of `tools/` (`UV-10`, slated for decoupling), lack `--check` drift mode and unit tests, and do not cover `Status.json`/CAPI/third-party models.
+   * **`ed-translator`:** Strong schema/DTO acquisition pipeline (`ed-api-sync` -> `ed-schema-infer` -> `ed-dto-compiler`), but `ed-translation-compiler` only renders Markdown docs (`source_catalog.md`, `supported_apis.md`) — it does **not** compile or scaffold mappers in `core/domain/mappers/`, and has **no** `tests/` directory (`UV-09`). Existing `tools/` CLIs also need alignment with `RFC 0031` CLI conventions.
    * **`ed-connector` & `ed-schema`:** Neither repository provides a CLI/scaffold tool in `tools/` for adding a third-party provider/endpoint (`ed-connector`) or registering/compiling a schema (`ed-schema`).
-   * **`ed-state-client`:** Has the most complete 8-tool `uv` workspace pipeline (`tools/*`), with two minor gaps: `ed-coverage-auditor` lacks a `tests/` suite (`UV-09`), and `ed-fleet-client/scripts/pipeline/` duplicates schema/corpus/fidelity logic outside `ed-state-client/tools/` (`UV-10`).
+   * **`ed-state-client`:** Has the most complete 8-tool `uv` workspace pipeline (`tools/*`), with two minor gaps: `ed-coverage-auditor` lacks a `tests/` suite (`UV-09`), `tools/` CLIs need `RFC 0031` alignment, and `ed-fleet-client/scripts/pipeline/` duplicates schema/corpus/fidelity logic outside `ed-state-client/tools/` (`UV-10`).
 
 ---
 
@@ -82,16 +82,20 @@ This RFC documents a deterministic survey of all `scripts/` and `tools/` across 
 
 ## 3. Misplaced, Leftover, and Redundant Artifacts
 
+*(All items below will be properly decoupled and rationalized around implemented invariants during Phase 4 of the Remediation Roadmap.)*
+
 1. **`ed-translator/scratch/`:** Contains `probe_acquisition.py` and `test_schema_infer.py` committed at repository root. Ad-hoc probes should either be promoted to `tests/` / `tools/` or removed.
-2. **`ed-integration-smoke/tools/`:** Empty directory at repository root with no `pyproject.toml` or scripts. Should be removed or populated if tools are added.
+2. **`ed-integration-smoke/tools/`:** Currently an empty placeholder directory at repository root. Valid to keep and populate as a `uv` workspace if `prototypes/` or `incubator/` require codegen tools; otherwise remove until needed.
 3. **`ed-integration-smoke/prototypes/`:** Contains standalone scripts (`render_frontier_plot.py`, `render_frontier_tree.py`) alongside `uv` prototype subpackages (`bayesian_pipeline/`, `exobio_scout/`, `frontier_scout/`).
 4. **`ed-fleet-client/scripts/pipeline/` vs. `ed-state-client/tools/`:** `ed-fleet-client` embeds an older/parallel 5-module property-to-event fidelity pipeline inside `scripts/pipeline/` (`UV-10`), while `ed-state-client` implements the formalized 8-package `tools/` workspace.
 5. **`ed-models/scripts/` Hardcoded Host Paths:** Both `extract_models.py` and `compile_catalogs.py` live in `scripts/` (`UV-10`) and default to `/home/michael/src/github.com/...` paths, making them non-portable in CI or other developer environments without explicit CLI flags.
-6. **`src/` Boundary Check:** Passed across all 12 repositories. No standalone `if __name__ == "__main__":` generator scripts or build-time tools were found inside `src/` (excluding `ed-harness/bootstrap/cli.py`, which is its runtime CLI entrypoint, and `ed-schema/adapters/driven/codegen/`, which is its core library adapter).
+6. **`src/` Boundary Check:** No standalone `if __name__ == "__main__":` generator scripts were found inside `src/` (excluding `ed-harness/bootstrap/cli.py`, its runtime CLI entrypoint, and `ed-schema/adapters/driven/codegen/`, slated for future decoupling).
 
 ---
 
 ## 4. Domain Coverage Gap Analysis
+
+*Note: The automated `ed-integration-smoke` SDD audit/inventory pipeline (`scripts/inspect_sdd.py` + `scripts/audit_sdd.py`) MUST articulate per-package gap analysis findings (missing `tests/`, missing `check` gates, missing `_generated/` banners, misplaced `scripts/` codegen, and `RFC 0031` CLI drift) in its JSON and Rich table outputs.*
 
 ### 4.1 Adding a Model (`ed-models`)
 
@@ -123,19 +127,17 @@ This RFC documents a deterministic survey of all `scripts/` and `tools/` across 
 
 * **What exists:** `SchemaEngine` in `src/ed_schema/` provides programmatic JSON Schema registration, pre-flight validation, parity verification, and dataclass codegen.
 * **Gaps:**
-  1. **No CLI/script wrapper:** There is no `tools/` CLI entrypoint to register a new schema, run parity checks, or invoke codegen from the command line without writing Python glue.
+  1. **Core-library coupling & no `tools/` CLI:** Codegen (`datamodel-code-generator`) currently lives inside `src/ed_schema/` with no decoupled `tools/` CLI entrypoint to register a new schema, run parity checks, or invoke codegen.
 
 ---
 
-## 5. Remediation Roadmap (Aligned with `RFC 0035`)
+## 5. Remediation Roadmap (4-Phase Fleet Execution)
 
-Every remediation below MUST preserve `RFC 0035` invariants (`UV-01`..`UV-13`): single root `uv.lock`, `[tool.uv.workspace] members = ["tools/*"]`, CI `--locked --all-packages`, and zero non-`src/` leaks in built `.whl` archives.
+Every phase below preserves `RFC 0035` invariants (`UV-01`..`UV-13`) and `RFC 0031` CLI conventions for `tools/` entrypoints:
 
-| Priority | Package | Action | Clears |
-| :--- | :--- | :--- | :--- |
-| **P1** | `ed-translator` | Remove or graduate `scratch/*.py` into `tests/`; add `tests/` for `ed-translation-compiler`; update `ci.yml` to run `ruff`/`mypy`/`pytest` over `tools/*/src/` and `tools/*/tests/`; decide whether `ed-translation-compiler` should scaffold `core/domain/mappers/` stubs from `rules/providers.yaml` or be renamed `ed-provider-doc-compiler`. | `UV-08`, `UV-09` |
-| **P1** | `ed-models` | Migrate `extract_models.py` and `compile_catalogs.py` into a `tools/ed-model-compiler` `uv` workspace package with `tests/`, `--check` drift mode, portable env/relative paths, `ci.yml --all-packages`, and `docs/how-to/add_domain_model.md`; add incremental scaffolding for non-journal models. | `UV-10`, `UV-12`/`13` |
-| **P2** | `ed-state-client` | Add `tests/` to `tools/ed-coverage-auditor`. | `UV-09` |
-| **P2** | `ed-fleet-client` | Deprecate or migrate `scripts/pipeline/` to align with `ed-state-client/tools/` and eliminate duplicate fidelity/corpus logic. | `UV-10` |
-| **P2** | `ed-integration-smoke` | Remove empty `tools/` directory; clarify `prototypes/` standalone render scripts vs. subpackages. | Hygiene |
-| **P3** | `ed-schema` & `ed-connector` | Add `tools/` workspace CLIs (`ed-schema-cli` in `ed-schema`; `ed-provider-scaffold` or how-to runbook in `ed-connector`) if third-party provider onboarding scales up. | Coverage |
+| Phase | Scope | Deliverables |
+| :--- | :--- | :--- |
+| **Phase 1: Invariants & Playbook** | Fleet Standards | Finalize and approve `RFC 0036`–`RFC 0040` (universal SDD + DAG invariants and cohesive Developer Playbook/Rubric). |
+| **Phase 2: Fleet Audit & Gap Analysis** | `ed-integration-smoke` | Implement `scripts/inspect_sdd.py` and `scripts/audit_sdd.py` (mirroring facade/CLI/uv audits) to inventory all 12 `ed-*` repos, map coupling, and emit per-package gap analysis. |
+| **Phase 3: Invariant Gates & Enforcement** | Per-Repo + Fleet CI | Deploy `tests/architecture/test_derivation_invariants.py`, `<tool> check` drift gates, and strict `audit_sdd.py` checks into `ci.yml` and `fleet_audit.yml`. |
+| **Phase 4: Individual `ed-*` Refactors** | `ed-models`, `ed-translator`, `ed-state-client`, `ed-fleet-client`, `ed-schema`, `ed-connector`, `ed-integration-smoke` | Refactor each repo following the `RFC 0040` Playbook: decouple `ed-models` TS extraction and `ed-schema` codegen into `tools/`, align `tools/` CLIs with `RFC 0031`, add missing `tests/` (`UV-09`), resolve `ed-translation-compiler` / `ed-fleet-client/scripts/pipeline/` / `prototypes/` / `tools/`, and remove `ed-translator/scratch/`. |
