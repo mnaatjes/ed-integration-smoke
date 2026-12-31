@@ -230,6 +230,55 @@ def audit_from_dossier(dossier: dict[str, Any]) -> PackageSddAudit:
             SddFinding("GAP", "WARN", f"Leftover scratch/ scripts: {', '.join(scratch)}")
         )
 
+    # RFC 0040 Playbook structural & contract checks
+    playbook = dict(dossier.get("playbook", {}))
+    if playbook:
+        if not playbook.get("local_gitignored", True):
+            findings.append(
+                SddFinding("PLAYBOOK", "WARN", ".gitignore missing `.local/` entry (Phase 0)")
+            )
+        invalid_rules = list(playbook.get("invalid_rule_files", []))
+        if invalid_rules:
+            findings.append(
+                SddFinding(
+                    "PLAYBOOK",
+                    "ERROR",
+                    f"Invalid YAML/TOML in rules/: {', '.join(invalid_rules[:3])}",
+                )
+            )
+        if tools and not playbook.get("has_derived_docs", True):
+            findings.append(
+                SddFinding(
+                    "PLAYBOOK",
+                    "WARN",
+                    "Missing docs/reference/derived/*.md artifacts (Phase 2/4)",
+                )
+            )
+        if generated.get("exists") and not playbook.get("core_uses_generated", True):
+            findings.append(
+                SddFinding(
+                    "PLAYBOOK",
+                    "WARN",
+                    "src/ core/adapters do not import _generated/ (Phase 4 composition)",
+                )
+            )
+        if tools and not playbook.get("has_wheel_isolation_test", True):
+            findings.append(
+                SddFinding(
+                    "PLAYBOOK",
+                    "WARN",
+                    "Missing tests/architecture/test_wheel_isolation.py (Phase 5)",
+                )
+            )
+        if tools and not playbook.get("has_sdd_invariants_test", True):
+            findings.append(
+                SddFinding(
+                    "PLAYBOOK",
+                    "WARN",
+                    "Missing tests/architecture/test_sdd_invariants.py (Phase 5)",
+                )
+            )
+
     return PackageSddAudit(
         package=pkg,
         passed=len(findings) == 0,
