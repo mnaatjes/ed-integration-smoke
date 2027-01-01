@@ -141,7 +141,13 @@ def _inspect_workflows(repo: Path) -> dict[str, Any]:
                 ("--locked" in line or "--frozen" in line) for line in uv_sync_lines
             )
             ci_has_all_packages = any("--all-packages" in line for line in uv_sync_lines)
-        ci_covers_tools_qa = "tools/" in text
+        verify_py = repo / "scripts" / "verify.py"
+        verify_covers_tools = (
+            "scripts/verify.py" in text
+            and verify_py.is_file()
+            and "tools/" in verify_py.read_text(encoding="utf-8")
+        )
+        ci_covers_tools_qa = "tools/" in text or verify_covers_tools
 
     return {
         "has_ci_yml": ci_path.is_file(),
