@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 from event_board.ingress import build_replay_ingress
-from event_board.tui import EventBoardApp, PropertyDetailModal
+from event_board.tui import EventBoardApp
+from textual.containers import Vertical
 from textual.widgets import DataTable, TabbedContent
 
 
@@ -58,11 +59,17 @@ def test_arrow_keys_and_cursor_preservation(tmp_path: Path) -> None:
             app._refresh_tables()
             assert table.cursor_row == 3
 
-            # Enter opens PropertyDetailModal and Escape closes it.
+            # Enter toggles #detail-drawer open, Down live-updates it, Escape closes it.
+            drawer = app.query_one("#detail-drawer", Vertical)
+            assert not drawer.has_class("visible")
             await pilot.press("enter")
-            assert isinstance(app.screen, PropertyDetailModal)
+            assert drawer.has_class("visible")
+            assert app._inspected_key == ("FSDJump", "Prop03")
+            await pilot.press("down")
+            assert app._inspected_key == ("FSDJump", "Prop04")
             await pilot.press("escape")
-            assert not isinstance(app.screen, PropertyDetailModal)
+            assert not drawer.has_class("visible")
+            assert app._inspected_key is None
 
             # Right/left arrows switch tabs without clicking tab header.
             tabs = app.query_one("#group-tabs", TabbedContent)
