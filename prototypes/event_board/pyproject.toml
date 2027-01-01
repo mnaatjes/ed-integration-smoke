@@ -1,0 +1,22 @@
+[project]
+name = "event-board"
+version = "0.1.0"
+description = "Prototype tabbed terminal dashboard for last-known ed-event-client properties via ed-harness"
+requires-python = ">=3.13"
+dependencies = [
+    "ed-harness",
+    "ed-event-client",
+    "ed-models",
+    "rich>=13.0.0",
+    "textual>=1.0.0",
+]
+
+[project.scripts]
+event-board = "event_board.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/event_board"]
