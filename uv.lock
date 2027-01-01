@@ -8,6 +8,9 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
+[manifest]
+overrides = [{ name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.3.0" }]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.5"
@@ -516,7 +519,7 @@ requires-dist = [
     { name = "ed-connector", git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.3.0" },
     { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.2" },
     { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.10.0" },
-    { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.3" },
+    { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.3.0" },
     { name = "ed-schema", git = "https://github.com/mnaatjes/ed-schema.git?tag=v1.1.1" },
     { name = "ed-state-client", git = "https://github.com/mnaatjes/ed-state-client.git?tag=v0.7.2" },
     { name = "ed-telemetry", git = "https://github.com/mnaatjes/ed-telemetry.git?tag=v1.4.1" },
@@ -541,8 +544,8 @@ dev = [
 
 [[package]]
 name = "ed-models"
-version = "0.2.3"
-source = { git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.3#ec1424aa414b0d08d9a6826d2db45dc9ac0486d0" }
+version = "0.3.0"
+source = { git = "https://github.com/mnaatjes/ed-models.git?tag=v0.3.0#9b46c2e7a500e96cb8e2d66d9ac8c533a8c09900" }
 
 [[package]]
 name = "ed-schema"
