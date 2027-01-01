@@ -263,6 +263,42 @@
           "legendFormat": "incomplete_total"
         }
       ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Canonical Key Catalog (Discovery & Pairing)",
+      "description": "Unique canonical keys discovered, total occurrences, unpaired keys, and unwrapped IDs.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "canonical_key_unique_total",
+          "legendFormat": "unique_keys"
+        },
+        {
+          "expr": "canonical_key_occurrences_total",
+          "legendFormat": "occurrences_total"
+        },
+        {
+          "expr": "canonical_key_unpaired_total",
+          "legendFormat": "unpaired_total"
+        },
+        {
+          "expr": "canonical_key_unwrapped_total",
+          "legendFormat": "unwrapped_total"
+        }
+      ]
     }
   ]
 }
