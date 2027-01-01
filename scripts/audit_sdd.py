@@ -81,14 +81,6 @@ def audit_from_dossier(dossier: dict[str, Any]) -> PackageSddAudit:
         findings.append(
             SddFinding("ENF-SDD-01", "ERROR", "tools/ present without [tool.uv.workspace]")
         )
-    if dossier.get("has_core_codegen"):
-        findings.append(
-            SddFinding(
-                "GAP",
-                "WARN",
-                "Codegen adapter lives inside src/ (planned decoupling outside core library)",
-            )
-        )
 
     # ENF-SDD-02: Authoritative spec separation (no yaml/toml specs inside src/)
     spec_in_src = list(dossier.get("spec_files_in_src", []))

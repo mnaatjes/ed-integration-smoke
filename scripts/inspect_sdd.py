@@ -330,7 +330,6 @@ def inspect_repo(repo: Path) -> dict[str, Any]:
         or has_rules
         or has_schemas
         or codegen_in_scripts
-        or has_core_codegen
     )
 
     return {
