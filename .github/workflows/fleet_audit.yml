@@ -30,7 +30,6 @@ jobs:
             ed-client-core \
             ed-connector \
             ed-event-client \
-            ed-fleet-client \
             ed-harness \
             ed-models \
             ed-schema \
