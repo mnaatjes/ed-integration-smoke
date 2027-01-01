@@ -167,9 +167,10 @@ def _inspect_tools(repo: Path) -> list[dict[str, Any]]:
         has_check_cmd = "check" in cli_text and "add_parser" in cli_text
         has_rfc0031_cli = "--json" in cli_text and ("--version" in cli_text or "-V" in cli_text)
         reads_derived_md = any(
-            "docs/reference/derived" in p.read_text(encoding="utf-8")
-            and ".md" in p.read_text(encoding="utf-8")
-            and "read_text" in p.read_text(encoding="utf-8")
+            "docs/reference/derived" in (text := p.read_text(encoding="utf-8"))
+            and ".md" in text
+            and "read_text" in text
+            and "write_text" not in text
             for p in src_py
         )
         reads_generated = any("_generated" in p.read_text(encoding="utf-8") for p in src_py)
