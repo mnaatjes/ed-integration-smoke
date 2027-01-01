@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 
 from ed_harness import EnvelopeAnalyzerPort
 
+from analyzers.canonical_key_catalog import CanonicalKeyCatalogAnalyzer
 from analyzers.eddn_context_readiness import EddnContextReadinessAnalyzer
 from analyzers.event_counts import EventCountsAnalyzer
 from analyzers.file_delta_cadence import FileDeltaCadenceAnalyzer
@@ -56,6 +57,7 @@ def build_analyzers(names: Sequence[str]) -> list[EnvelopeAnalyzerPort]:
     return instances
 
 
+register_analyzer("canonical-key-catalog", CanonicalKeyCatalogAnalyzer)
 register_analyzer("eddn-context-readiness", EddnContextReadinessAnalyzer)
 register_analyzer("event-counts", EventCountsAnalyzer)
 register_analyzer("file-delta-cadence", FileDeltaCadenceAnalyzer)

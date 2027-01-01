@@ -23,6 +23,7 @@ from analyzers import (
 def test_registry_lists_and_builds_canonical_analyzers() -> None:
     """Registry lists canonical names, expands 'all', and rejects unknown names."""
     expected = [
+        "canonical-key-catalog",
         "eddn-context-readiness",
         "event-counts",
         "file-delta-cadence",
