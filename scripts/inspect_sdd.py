@@ -309,9 +309,11 @@ def inspect_repo(repo: Path) -> dict[str, Any]:
 
     ci_path = repo / ".github" / "workflows" / "ci.yml"
     ci_text = ci_path.read_text(encoding="utf-8") if ci_path.is_file() else ""
+    sdd_wf_path = repo / ".github" / "workflows" / "sdd_invariants.yml"
+    sdd_wf_text = sdd_wf_path.read_text(encoding="utf-8") if sdd_wf_path.is_file() else ""
     verify_path = repo / "scripts" / "verify.py"
     verify_text = verify_path.read_text(encoding="utf-8") if verify_path.is_file() else ""
-    combined_qa = ci_text + "\n" + verify_text
+    combined_qa = "\n".join([ci_text, sdd_wf_text, verify_text])
 
     has_ci_drift_gate = "check" in combined_qa and ("tools" in combined_qa or "ed-" in combined_qa)
     has_ci_tools_qa = "tools/" in combined_qa
