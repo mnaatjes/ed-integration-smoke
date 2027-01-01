@@ -448,8 +448,8 @@ dependencies = [
 
 [[package]]
 name = "ed-connector"
-version = "0.2.2"
-source = { git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.2#cbed52b387dee59a98d2c6c6b1c905de0cada6f5" }
+version = "0.3.0"
+source = { git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.3.0#c3fb91832f362fa6f1774fbc930b4daff557d6a5" }
 dependencies = [
     { name = "ed-translator" },
     { name = "ed-transport" },
@@ -513,7 +513,7 @@ dev = [
 requires-dist = [
     { name = "duckdb", specifier = ">=1.1.0" },
     { name = "ed-client-core", git = "https://github.com/mnaatjes/ed-client-core.git?tag=v0.2.2" },
-    { name = "ed-connector", git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.2.2" },
+    { name = "ed-connector", git = "https://github.com/mnaatjes/ed-connector.git?tag=v0.3.0" },
     { name = "ed-event-client", git = "https://github.com/mnaatjes/ed-event-client.git?tag=v0.3.2" },
     { name = "ed-harness", extras = ["otel"], git = "https://github.com/mnaatjes/ed-harness.git?tag=v0.10.0" },
     { name = "ed-models", git = "https://github.com/mnaatjes/ed-models.git?tag=v0.2.3" },
