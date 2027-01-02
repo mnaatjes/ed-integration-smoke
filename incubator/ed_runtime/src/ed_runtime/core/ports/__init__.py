@@ -1,8 +1,12 @@
 """Driven and driving port contracts for ed-runtime."""
 
 from ed_runtime.core.ports.telemetry_source import (
+    ConnectorDeliveryStatus,
     ConnectorDispatchPort,
+    ConnectorRoutingConfig,
+    EventStreamPort,
     RuntimeConfig,
+    RuntimeEventDelta,
     RuntimeLifecycleState,
     SidecarStartupError,
     TelemetryAuthError,
@@ -14,8 +18,12 @@ from ed_runtime.core.ports.telemetry_source import (
 )
 
 __all__ = [
+    "ConnectorDeliveryStatus",
     "ConnectorDispatchPort",
+    "ConnectorRoutingConfig",
+    "EventStreamPort",
     "RuntimeConfig",
+    "RuntimeEventDelta",
     "RuntimeLifecycleState",
     "SidecarStartupError",
     "TelemetryAuthError",

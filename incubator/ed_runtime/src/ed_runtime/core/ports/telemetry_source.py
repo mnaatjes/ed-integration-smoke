@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -36,6 +37,14 @@ class RuntimeLifecycleState(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class ConnectorRoutingConfig:
+    """Configuration for outbound translation and connector dispatch (UC-05)."""
+
+    enabled_targets: tuple[tuple[str, str], ...] = (("eddn", "journal"),)
+    dry_run: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeConfig:
     """Configuration for ed-runtime composition and sidecar attachment."""
 
@@ -45,6 +54,7 @@ class RuntimeConfig:
     api_key: str | None = None
     journal_dir: Path | None = None
     startup_timeout_s: float = 10.0
+    routing: ConnectorRoutingConfig = field(default_factory=ConnectorRoutingConfig)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +77,30 @@ class WatcherControlResult:
     action: Literal["start", "stop"]
     result: str
     endpoint_url: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeEventDelta:
+    """Event + reduced Commander state snapshot delivered to UC-04 subscribers."""
+
+    event_name: str
+    timestamp: str
+    raw_event: Any
+    state: Any
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectorDeliveryStatus:
+    """Observable delivery counters and last error per connector target (UC-05)."""
+
+    provider: str
+    endpoint: str
+    enabled: bool
+    delivered_count: int = 0
+    dry_run_count: int = 0
+    filtered_count: int = 0
+    failed_count: int = 0
+    last_error: str | None = None
 
 
 class TelemetrySourcePort(Protocol):
@@ -98,9 +132,38 @@ class TelemetrySourcePort(Protocol):
         ...
 
 
+class EventStreamPort(Protocol):
+    """Driven port abstracting live SSE or offline replay event streams (UC-04/UC-06)."""
+
+    def subscribe(self, callback: Callable[[Any], None]) -> Callable[[], None]:
+        """Register an inbound event callback and return an unsubscribe handle."""
+        ...
+
+    async def start(self) -> None:
+        """Begin streaming inbound events."""
+        ...
+
+    async def stop(self) -> None:
+        """Stop streaming inbound events cleanly."""
+        ...
+
+
 class ConnectorDispatchPort(Protocol):
     """Driven port abstracting outbound connector delivery or dry-run recording."""
 
-    async def dispatch(self, payload: dict[str, Any]) -> None:
-        """Deliver a translated event payload to configured destinations."""
+    @property
+    def recorded_payloads(self) -> list[dict[str, Any]]:
+        """Return payloads captured in dry-run mode."""
+        ...
+
+    async def dispatch(self, event: Any, state: Any = None) -> None:
+        """Translate and deliver an eligible event to enabled connector targets."""
+        ...
+
+    def get_statuses(self) -> list[ConnectorDeliveryStatus]:
+        """Return per-target delivery status summaries."""
+        ...
+
+    def set_target_enabled(self, provider: str, endpoint: str, enabled: bool) -> None:
+        """Enable or disable a connector target at runtime."""
         ...
