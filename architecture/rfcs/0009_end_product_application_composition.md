@@ -2,7 +2,7 @@
 title: "RFC 0009: End-Product Application Composition Patterns (ed-telemetry & ed-* Fleet)"
 tags: ["rfc", "architecture", "composition", "ed-telemetry", "sidecar", "ed-harness", "ed-integration-smoke"]
 created_at: "2026-12-21"
-last_updated_at: "2026-12-30"
+last_updated_at: "2027-01-02"
 status: "draft"
 ---
 
@@ -17,12 +17,13 @@ status: "draft"
   * `architecture/rfcs/0031_fleet_cli_standards_and_conventions.md`
   * `architecture/rfcs/0032_fleet_agent_context_standards.md`
   * `architecture/rfcs/0033_fleet_mcp_standards_and_contracts.md`
+  * `architecture/rfcs/0042_use_case_prototyping_and_replay_procedure.md`
 
 ## 1. Context & Problem Statement
 
-With the core `ed-*` libraries (`ed-telemetry`, `ed-transport`, `ed-schema`, `ed-models`, `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-translator`, `ed-connector`, and `ed-harness`) in place, we need to decide how a formal, single-install end-product application (`ed-app`) composes `ed-telemetry` alongside the client and orchestration packages.
+With the core `ed-*` libraries (`ed-telemetry`, `ed-transport`, `ed-schema`, `ed-models`, `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-translator`, `ed-connector`, and `ed-harness`) in place, we need to decide how a consolidated, single-install headless runtime (`ed-runtime`) composes `ed-telemetry` alongside the client and orchestration packages without creating a redundant `ed-sdk` wrapper layer.
 
-During development, running `ed-telemetry` on the game-host while running client or workbench code on a separate development host is convenient. In a shipped end-product, however, users expect a single deployable application without manually launching multiple processes or configuring IP/port pairs.
+End-user UI applications (such as a TUI dashboard, desktop GUI, or Stellar Navigator) will consume `ed-runtime` rather than wiring the individual `ed-*` packages and sidecar lifecycle themselves. During development, running `ed-telemetry` on the game-host while running client or workbench code on a separate development host is convenient. In a shipped runtime, however, users expect a single deployable package without manually launching multiple processes or configuring IP/port pairs.
 
 ## 2. Considered Application Composition Options
 
@@ -44,8 +45,8 @@ During development, running `ed-telemetry` on the game-host while running client
 
 ```mermaid
 flowchart LR
-    subgraph Launcher["Single Application Launcher / Supervisor (ed-app)"]
-        subgraph App["App Container (Core Functionality)"]
+    subgraph Launcher["Sidecar Supervisor & Composition Root (ed-runtime)"]
+        subgraph App["Domain Pipeline (SDK Libraries)"]
             CC["ed-client-core"]
             EC["ed-event-client"]
             SC["ed-state-client"]
@@ -65,33 +66,34 @@ flowchart LR
     CN -- "ed-transport (HTTPS)" --> APIs["EDDN / Inara / Spansh / EDSM / CAPI"]
 ```
 
-### 3.2 Responsibilities & Scope: App Container vs. Managed Sidecar
+### 3.2 Responsibilities & Scope: Domain Pipeline vs. Managed Sidecar
 
-| Dimension | App Container (Core Functionality) | Managed Sidecar (Operational Functionality) |
+| Dimension | Domain Pipeline (SDK Libraries) | Managed Sidecar (Operational Functionality) |
 | :--- | :--- | :--- |
 | **Packages** | `ed-client-core`, `ed-event-client`, `ed-state-client`, `ed-models`, `ed-translator`, `ed-connector`, and optional `ed-harness[otel]`. | `ed-telemetry` (`v1.4.1+`). |
-| **Primary Responsibility** | Domain state reduction, schema translation, third-party API orchestration, user interface, and optional harness diagnostics/analyzers. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
-| **Lifecycle Owner** | Primary user-facing process (entry point). | Automatically provisioned, started, restarted on crash, stopped on exit, and updated by the app launcher (or OS service on remote game-host in dev). |
+| **Primary Responsibility** | Domain state reduction, schema translation, third-party API orchestration, and exposing a unified Python facade (`RFC 0030`) + CLI (`RFC 0031`) for downstream UIs. | OS-specific journal discovery, filesystem watching, SQLite WAL event persistence, single-instance lockfile, and HTTP/SSE serving. |
+| **Lifecycle Owner** | Primary runtime process (`ed-runtime` Composition Root). | Automatically provisioned, started, restarted on crash, stopped on exit, and updated by the `ed-runtime` Sidecar Supervisor (or OS service on remote game-host in dev). |
 | **Network Boundary** | Consumes HTTP/SSE via `ed-transport`; dispatches outbound HTTPS to third-party APIs via `ed-connector`. | Binds `127.0.0.1` loopback in shipped mode (zero auth friction) or LAN with API key auth in remote dev mode. |
-| **Out of Scope** | Direct OS journal file polling, file-handle locking, Wine/Windows path discovery. | Domain state reduction, third-party API credentials/envelopes, UI rendering. |
+| **Out of Scope** | Direct OS journal file polling, file-handle locking, Wine/Windows path discovery, end-user UI rendering. | Domain state reduction, third-party API credentials/envelopes, UI rendering. |
 
-### 3.3 How `ed-app` Ships `ed-telemetry`
+### 3.3 How `ed-runtime` Ships `ed-telemetry`
 
-`ed-app` ships with a pinned version of `ed-telemetry` so that single-host users require zero manual setup and protocol compatibility is guaranteed across releases.
+`ed-runtime` ships with a pinned version of `ed-telemetry` so that single-host users require zero manual setup and protocol compatibility is guaranteed across releases.
 
-| Distribution Format | How `ed-telemetry` Is Included | How `ed-app` Spawns It |
+| Distribution Format | How `ed-telemetry` Is Included | How `ed-runtime` Spawns It |
 | :--- | :--- | :--- |
-| **Python package (`uv` / `pip`)** | Pinned runtime dependency in `ed-app`'s `pyproject.toml` (e.g., `ed-telemetry>=1.4.1,<2.0`). | `subprocess.Popen([sys.executable, "-m", "ed_telemetry", ...])` |
-| **Standalone desktop bundle** | Bundled executable packaged alongside `ed-app`. | `subprocess.Popen([bundled_ed_telemetry_path, ...])` |
+| **Python package (`uv` / `pip`)** | Pinned runtime dependency in `ed-runtime`'s `pyproject.toml` (e.g., `ed-telemetry>=1.4.1,<2.0`). | `subprocess.Popen([sys.executable, "-m", "ed_telemetry", ...])` |
+| **Standalone desktop bundle** | Bundled executable packaged alongside a downstream UI app embedding `ed-runtime`. | `subprocess.Popen([bundled_ed_telemetry_path, ...])` |
 
 **Runtime Supervision Flow (`bootstrap/sidecar.py`):**
 
-1. **`--telemetry-url` omitted (Shipped / Single-Host):** `ed-app` spawns its pinned `ed-telemetry` bound to `127.0.0.1`, polls `/api/v1/system/health` until ready, connects `ed-event-client` / `ed-state-client`, and terminates the child process cleanly on shutdown.
-2. **`--telemetry-url` provided (Dev / Two-Host):** `ed-app` skips sidecar spawning and connects directly to the specified remote game-host URL.
-3. **Existing local `ed-telemetry` instance:** Because `ed-telemetry` enforces a single-instance lockfile, `ed-app` either attaches to an already-running local instance or binds an ephemeral loopback port.
+1. **`--telemetry-url` omitted (Shipped / Single-Host):** `ed-runtime` spawns its pinned `ed-telemetry` bound to `127.0.0.1`, polls `/api/v1/system/health` until ready, connects `ed-event-client` / `ed-state-client`, and terminates the child process cleanly on shutdown.
+2. **`--telemetry-url` provided (Dev / Two-Host):** `ed-runtime` skips sidecar spawning and connects directly to the specified remote game-host URL.
+3. **Existing local `ed-telemetry` instance:** Because `ed-telemetry` enforces a single-instance lockfile, `ed-runtime` either attaches to an already-running local instance or binds an ephemeral loopback port.
 
-## 4. Resolved Topology & Open Questions
+## 4. Resolved Topology, Prototyping Plan & Open Questions
 
-* **Repository boundary (Resolved by ADR 0021, ADR 0036, ADR 0046):** `ed-integration-smoke` is strictly the integration, smoke, and analytics workbench. The formal end-product `ed-app` must live in its own dedicated application repository rather than evolving out of `ed-integration-smoke`.
-* **Fleet standards compliance:** When `ed-app` is scaffolded, its CLI, Agent & LLM context (`GEMINI.md`, `AGENTS.md`, `.agents/`), and optional read-only MCP surface must conform to `RFC 0030`–`RFC 0033`.
+* **Repository boundary (Resolved by ADR 0021, ADR 0036, ADR 0046):** `ed-integration-smoke` is strictly the integration, smoke, and analytics workbench. The graduated `ed-runtime` package must live in its own dedicated repository rather than evolving permanently inside `ed-integration-smoke`.
+* **Prototyping & graduation path (ADR 0036 & RFC 0042):** Before extracting a standalone `ed-runtime` repository, we will prototype `ed-runtime` inside `incubator/ed_runtime/` in `ed-integration-smoke` (with zero `ed-harness` runtime coupling inside `incubator/ed_runtime/src/`) and validate concrete use-cases against `ed-harness` replay corpora following `RFC 0042`. Once the facade and lifecycle contracts stabilize, `incubator/ed_runtime/` graduates to its own repository.
+* **Fleet standards compliance:** When `ed-runtime` is scaffolded/graduated, its Python facade, CLI, Agent & LLM context (`GEMINI.md`, `AGENTS.md`, `.agents/`), and optional read-only MCP surface must conform to `RFC 0030`–`RFC 0033`.
 * **Open Question:** Should the managed sidecar bind an ephemeral loopback port (`127.0.0.1:0`) discovered via stdout/IPC, or a configurable default port (`127.0.0.1:8080`)?
