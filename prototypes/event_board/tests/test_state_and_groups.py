@@ -55,3 +55,32 @@ def test_property_store_keeps_last_known_value_and_counts() -> None:
     assert by_prop["StarSystem"].timestamp_ns == 2_000_000_000
     assert by_prop["FuelUsed"].value == "2.5"
     assert store.group_counts()["location"] == 2
+
+
+def test_property_store_resolves_canonical_keys_and_retains_localised() -> None:
+    store = PropertyStore()
+    env = HarnessEnvelope(
+        category="hydrated_model",
+        topic="Location",
+        timestamp_ns=3_000_000_000,
+        source="ed-event-client",
+        payload={
+            "event": "Location",
+            "SystemEconomy": "$economy_Industrial;",
+            "SystemEconomy_Localised": "Industrial",
+            "Scenario": "$MULTIPLAYER_SCENARIO42_TITLE;",
+            "Ship": "viper",
+        },
+    )
+    store.ingest(env)
+    rows = {r.prop_name: r for r in store.records_for_group("location")}
+    assert rows["SystemEconomy"].value == "Industrial"
+    assert rows["SystemEconomy"].canonical_key == "$economy_Industrial;"
+    assert rows["SystemEconomy"].localised_value == "Industrial"
+
+    assert rows["Scenario"].value == "Nav Beacon"
+    assert rows["Scenario"].canonical_key == "$MULTIPLAYER_SCENARIO42_TITLE;"
+    assert rows["Scenario"].localised_value is None
+
+    assert rows["Ship"].value == "Viper Mk III"
+    assert rows["Ship"].canonical_key == "viper"

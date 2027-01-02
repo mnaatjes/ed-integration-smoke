@@ -39,6 +39,8 @@ async def run_snapshot_fallback(
                     "property": rec.prop_name,
                     "model_event": rec.model_event,
                     "value": rec.value,
+                    "canonical_key": rec.canonical_key,
+                    "localised_value": rec.localised_value,
                     "last_updated": rec.formatted_time(),
                     "timestamp_ns": rec.timestamp_ns,
                     "update_count": rec.update_count,
@@ -58,8 +60,9 @@ async def run_snapshot_fallback(
         f"[INFO] group={label} envelopes={store.envelope_count} properties={len(records)}\n"
     )
     for rec in records:
+        canon = f" key={rec.canonical_key!r}" if rec.canonical_key else ""
         stream.write(
             f"{rec.formatted_time()} [{rec.group}] {rec.model_event}.{rec.prop_name}"
-            f" value={rec.value!r} updates={rec.update_count}\n"
+            f" value={rec.value!r}{canon} updates={rec.update_count}\n"
         )
     return 0

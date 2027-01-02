@@ -102,3 +102,47 @@ def test_quit_during_active_replay_has_no_unmount_error(tmp_path: Path) -> None:
             await pilot.press("q")
 
     asyncio.run(_run())
+
+
+def test_detail_drawer_displays_canonical_key_metadata(tmp_path: Path) -> None:
+    capture = tmp_path / "canonical.jsonl"
+    capture.write_text(
+        json.dumps(
+            {
+                "category": "hydrated_model",
+                "topic": "Location",
+                "timestamp_ns": 1_700_000_000_000_000_000,
+                "source": "ed-event-client",
+                "payload": {
+                    "event": "Location",
+                    "SystemEconomy": "$economy_Industrial;",
+                    "SystemEconomy_Localised": "Industrial",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    async def _run() -> None:
+        from textual.widgets import Static
+
+        ingress = build_replay_ingress(capture)
+        app = EventBoardApp(
+            ingress,
+            source_mode="REPLAY",
+            source_detail=capture.name,
+            total_packets=1,
+            replay_rate=0.0,
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            await pilot.press("enter")
+            drawer = app.query_one("#detail-drawer", Vertical)
+            assert drawer.has_class("visible")
+            body_text = str(app.query_one("#detail-body", Static).render())
+            assert "Canonical Key:" in body_text
+            assert "$economy_Industrial;" in body_text
+            assert "*_Localised:" in body_text
+
+    asyncio.run(_run())

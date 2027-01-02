@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "ed-harness",
     "ed-event-client",
-    "ed-models",
+    "ed-models>=0.4.0",
     "rich>=13.0.0",
     "textual>=1.0.0",
 ]
