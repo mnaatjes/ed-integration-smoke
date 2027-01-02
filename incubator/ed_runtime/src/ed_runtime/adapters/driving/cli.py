@@ -203,7 +203,7 @@ def _render_status(
         return
 
     badge = "[ok][OK][/ok]" if snapshot.reachable else "[err][ERR][/err]"
-    out.rule("[info]ed-runtime telemetry status[/info]", style="info")
+    out.rule("[info]ed-runtime telemetry status[/info]", style="info", characters="-")
     rows = [
         ("Status", f"{badge} {snapshot.health_status}"),
         ("Endpoint", snapshot.endpoint_url),
@@ -501,13 +501,17 @@ def main(argv: list[str] | None = None) -> int:
     no_color = "--no-color" in (argv or sys.argv[1:])
     err_console = _create_console(stderr=True, no_color=no_color, mode=OutputMode.RICH)
     try:
-        app(args=argv, standalone_mode=False)
-        return 0
+        result = app(args=argv, standalone_mode=False)
+        return result if isinstance(result, int) else 0
+    except typer.Exit as exc:
+        return int(exc.exit_code)
     except click.exceptions.Exit as exc:
         return int(exc.exit_code)
-    except click.ClickException as exc:
-        err_console.print(f"[err][ERR][/err] {exc.format_message()}")
-        return int(exc.exit_code)
+    except (typer.exceptions.TyperException, click.ClickException) as exc:
+        msg_fn = getattr(exc, "format_message", None)
+        msg = msg_fn() if callable(msg_fn) else str(exc)
+        err_console.print(f"[err][ERR][/err] {msg}")
+        return int(getattr(exc, "exit_code", 2))
     except (TelemetryRuntimeError, OSError) as exc:
         err_console.print(f"[err][ERR][/err] {exc}")
         err_console.print(f"Remediation: {_remediation_for(exc)}")

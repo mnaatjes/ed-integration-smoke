@@ -57,6 +57,8 @@ dev = [
     "import-linter>=2.1",
     "bump-my-version>=1.8.8",
     "mcp>=1.2.0",
+    "pexpect>=4.9.0",
+    "types-pexpect>=4.9.0",
 ]
 
 [tool.ruff]
