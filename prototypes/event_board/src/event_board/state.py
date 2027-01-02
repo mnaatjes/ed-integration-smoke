@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ed_harness import HarnessEnvelope
+from ed_models import resolve_display_name
 
 from event_board.groups import resolve_group
 
@@ -27,6 +28,8 @@ class PropertyRecord:
     timestamp_ns: int
     update_count: int = 1
     raw_value: Any = None
+    canonical_key: str | None = None
+    localised_value: str | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -115,6 +118,19 @@ class PropertyStore:
         for prop_name, raw_value in fields.items():
             if prop_name in _IGNORED_FIELDS:
                 continue
+            loc_raw = fields.get(f"{prop_name}_Localised")
+            loc_str = str(loc_raw).strip() if isinstance(loc_raw, str) and loc_raw.strip() else None
+
+            display_raw: Any = raw_value
+            canonical_key: str | None = None
+            if isinstance(raw_value, str) and raw_value:
+                resolved = resolve_display_name(raw_value, localised=loc_str)
+                if resolved != raw_value:
+                    display_raw = resolved
+                    canonical_key = raw_value
+                elif raw_value.startswith("$"):
+                    canonical_key = raw_value
+
             key = (model_event, prop_name)
             prev = self._records.get(key)
             count = (prev.update_count + 1) if prev is not None else 1
@@ -122,10 +138,12 @@ class PropertyStore:
                 group=group,
                 prop_name=prop_name,
                 model_event=model_event,
-                value=format_property_value(raw_value),
+                value=format_property_value(display_raw),
                 timestamp_ns=ts_ns,
                 update_count=count,
                 raw_value=raw_value,
+                canonical_key=canonical_key,
+                localised_value=loc_str,
             )
             updated += 1
 

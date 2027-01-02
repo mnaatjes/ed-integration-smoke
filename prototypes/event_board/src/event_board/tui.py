@@ -64,9 +64,9 @@ def _styled_value(rec: PropertyRecord, now_ns: int) -> Text:
     return Text(rec.value)
 
 
-def _render_detail_value(raw_value: Any, fallback_text: str) -> RenderableType:
-    """Pretty-print dicts, lists, or JSON strings; render scalars in light green."""
-    candidate: Any = raw_value if raw_value is not None else fallback_text
+def _render_detail_value(rec: PropertyRecord) -> RenderableType:
+    """Pretty-print dicts, lists, or JSON strings; include canonical key metadata when present."""
+    candidate: Any = rec.raw_value if rec.raw_value is not None else rec.value
     if isinstance(candidate, str):
         stripped = candidate.strip()
         if stripped.startswith(("{", "[")):
@@ -76,6 +76,21 @@ def _render_detail_value(raw_value: Any, fallback_text: str) -> RenderableType:
                 pass
     if isinstance(candidate, (dict, list)):
         return JSON.from_data(candidate, indent=2)
+
+    if rec.canonical_key is not None or rec.localised_value is not None:
+        text = Text()
+        text.append("Display Value: ", style="bold white")
+        text.append(rec.value, style="light_green")
+        if rec.canonical_key is not None:
+            text.append("\nCanonical Key: ", style="bold white")
+            text.append(rec.canonical_key, style="yellow")
+        text.append("\n*_Localised:   ", style="bold white")
+        if rec.localised_value is not None:
+            text.append(rec.localised_value, style="light_green")
+        else:
+            text.append("(none — resolved via ed-models catalog)", style="dim")
+        return text
+
     return Text(str(candidate), style="light_green")
 
 
@@ -85,6 +100,9 @@ def _render_detail_header(rec: PropertyRecord) -> Text:
     header.append(" | ", style="dim")
     header.append("Group: ", style="bold white")
     header.append(rec.group, style="grey70")
+    if rec.canonical_key is not None:
+        header.append(" | ", style="dim")
+        header.append("[CANONICAL]", style="yellow")
     header.append(" | ", style="dim")
     header.append("Updated: ", style="bold white")
     header.append(rec.formatted_time(), style="light_green")
@@ -267,9 +285,7 @@ class EventBoardApp(App[None]):
         self._inspected_key = pair
         try:
             self.query_one("#detail-header", Static).update(_render_detail_header(rec))
-            self.query_one("#detail-body", Static).update(
-                _render_detail_value(rec.raw_value, rec.value)
-            )
+            self.query_one("#detail-body", Static).update(_render_detail_value(rec))
         except NoMatches:
             return
 
