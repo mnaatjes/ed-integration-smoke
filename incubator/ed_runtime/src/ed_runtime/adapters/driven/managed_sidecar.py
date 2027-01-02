@@ -90,7 +90,7 @@ class ManagedSidecarAdapter:
                 timeout_s=self._config.startup_timeout_s,
                 poll_interval_s=self._poll_interval_s,
             )
-        except Exception as exc:
+        except BaseException as exc:
             stderr_msg = self._terminate_owned_process()
             if isinstance(exc, SidecarStartupError) and stderr_msg:
                 raise SidecarStartupError(f"{exc}: {stderr_msg}") from exc
