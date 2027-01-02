@@ -12,6 +12,7 @@ dependencies = [
     "ed-telemetry>=1.4.1",
     "ed-translator>=0.5.3",
     "ed-transport>=0.3.1",
+    "httpx>=0.28.0",
 ]
 
 [build-system]

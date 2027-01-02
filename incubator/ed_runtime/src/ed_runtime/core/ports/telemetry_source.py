@@ -1,11 +1,27 @@
-"""Port contracts for telemetry ingestion and outbound connector dispatch."""
+"""Port contracts, DTOs, and domain exceptions for ed-runtime."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
+
+
+class TelemetryRuntimeError(RuntimeError):
+    """Base error for ed-runtime telemetry lifecycle and control failures."""
+
+
+class SidecarStartupError(TelemetryRuntimeError):
+    """Raised when the managed sidecar or remote endpoint fails readiness."""
+
+
+class TelemetryAuthError(TelemetryRuntimeError):
+    """Raised when ed-telemetry rejects credentials (401/403)."""
+
+
+class TelemetryControlError(TelemetryRuntimeError):
+    """Raised when a telemetry control command fails."""
 
 
 class RuntimeLifecycleState(StrEnum):
@@ -31,8 +47,35 @@ class RuntimeConfig:
     startup_timeout_s: float = 10.0
 
 
+@dataclass(frozen=True, slots=True)
+class TelemetryStatusSnapshot:
+    """Normalized telemetry health, watcher, and game-process status."""
+
+    endpoint_url: str
+    reachable: bool
+    health_status: str = "unknown"
+    watcher_active: bool | None = None
+    journal_dir: str | None = None
+    game_running: bool | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WatcherControlResult:
+    """Result of a watcher start/stop control command."""
+
+    action: Literal["start", "stop"]
+    result: str
+    endpoint_url: str
+
+
 class TelemetrySourcePort(Protocol):
     """Driven port abstracting local sidecar, remote SSE, or replay telemetry sources."""
+
+    @property
+    def endpoint_url(self) -> str:
+        """Return the base HTTP URL of the active telemetry endpoint."""
+        ...
 
     async def start(self) -> None:
         """Prepare or attach to the underlying telemetry source."""
@@ -44,6 +87,14 @@ class TelemetrySourcePort(Protocol):
 
     async def is_healthy(self) -> bool:
         """Return True when the telemetry source is ready to stream events."""
+        ...
+
+    async def get_status(self) -> TelemetryStatusSnapshot:
+        """Return normalized health, watcher, and game-process status."""
+        ...
+
+    async def control_watcher(self, action: Literal["start", "stop"]) -> WatcherControlResult:
+        """Start or stop telemetry journal watching."""
         ...
 
 

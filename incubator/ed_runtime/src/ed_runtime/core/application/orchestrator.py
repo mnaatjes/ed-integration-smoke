@@ -1,4 +1,4 @@
-"""Application orchestrator skeleton for ed-runtime."""
+"""Application orchestrator for ed-runtime."""
 
 from __future__ import annotations
 
@@ -6,16 +6,15 @@ from ed_runtime.core.ports.telemetry_source import (
     ConnectorDispatchPort,
     RuntimeConfig,
     RuntimeLifecycleState,
+    TelemetryRuntimeError,
     TelemetrySourcePort,
+    TelemetryStatusSnapshot,
+    WatcherControlResult,
 )
 
 
 class RuntimeOrchestrator:
-    """Coordinates Domain Pipeline lifecycle against injected driven ports.
-
-    Use-case behaviors (UC-01..UC-05) will be implemented incrementally
-    following RFC 0042.
-    """
+    """Coordinates Domain Pipeline lifecycle against injected driven ports."""
 
     def __init__(
         self,
@@ -37,3 +36,42 @@ class RuntimeOrchestrator:
     def state(self) -> RuntimeLifecycleState:
         """Return current orchestrator lifecycle state."""
         return self._state
+
+    def _require_source(self) -> TelemetrySourcePort:
+        if self._telemetry_source is None:
+            raise TelemetryRuntimeError("No TelemetrySourcePort configured on RuntimeOrchestrator.")
+        return self._telemetry_source
+
+    async def start(self) -> None:
+        """Start or attach to the configured telemetry source."""
+        source = self._require_source()
+        self._state = RuntimeLifecycleState.STARTING
+        try:
+            await source.start()
+        except Exception:
+            self._state = RuntimeLifecycleState.DEGRADED
+            raise
+        self._state = RuntimeLifecycleState.RUNNING
+
+    async def stop(self) -> None:
+        """Stop or detach from the configured telemetry source cleanly."""
+        if self._telemetry_source is None:
+            self._state = RuntimeLifecycleState.STOPPED
+            return
+        self._state = RuntimeLifecycleState.STOPPING
+        try:
+            await self._telemetry_source.stop()
+        finally:
+            self._state = RuntimeLifecycleState.STOPPED
+
+    async def get_status(self) -> TelemetryStatusSnapshot:
+        """Inspect current health, watcher, and game-process status."""
+        return await self._require_source().get_status()
+
+    async def start_watching(self) -> WatcherControlResult:
+        """Resume or start journal watching on the active telemetry source."""
+        return await self._require_source().control_watcher("start")
+
+    async def stop_watching(self) -> WatcherControlResult:
+        """Pause or stop journal watching on the active telemetry source."""
+        return await self._require_source().control_watcher("stop")
