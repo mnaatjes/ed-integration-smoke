@@ -6,7 +6,12 @@ import httpx
 import pytest
 from ed_runtime.adapters.driven import RemoteTelemetryAdapter, TelemetryHttpClient
 from ed_runtime.bootstrap import build_runtime_context
-from ed_runtime.core.ports import RuntimeConfig, RuntimeLifecycleState, TelemetryAuthError
+from ed_runtime.core.ports import (
+    RuntimeConfig,
+    RuntimeLifecycleState,
+    SidecarStartupError,
+    TelemetryAuthError,
+)
 
 
 @pytest.mark.asyncio
@@ -69,5 +74,28 @@ async def test_uc02_auth_rejection_fails_fast() -> None:
         await ctx.orchestrator.start()
 
     assert attempts == 1
+    assert ctx.orchestrator.state is RuntimeLifecycleState.DEGRADED
+    await ctx.orchestrator.stop()
+
+
+@pytest.mark.asyncio
+async def test_uc02_unreachable_timeout_surfaces_failure_reason() -> None:
+    """3a: Remote connection failure includes underlying cause in SidecarStartupError."""
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        del request
+        raise httpx.ConnectError("connection refused")
+
+    cfg = RuntimeConfig(telemetry_url="http://192.168.1.50:8080", startup_timeout_s=0.03)
+    http = TelemetryHttpClient(
+        "http://192.168.1.50:8080",
+        transport=httpx.MockTransport(_handler),
+    )
+    adapter = RemoteTelemetryAdapter(cfg, http_client=http, poll_interval_s=0.01)
+    ctx = build_runtime_context(cfg, telemetry_source=adapter)
+
+    with pytest.raises(SidecarStartupError, match="ConnectError: connection refused"):
+        await ctx.orchestrator.start()
+
     assert ctx.orchestrator.state is RuntimeLifecycleState.DEGRADED
     await ctx.orchestrator.stop()
