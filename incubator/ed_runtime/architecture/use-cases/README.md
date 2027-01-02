@@ -13,11 +13,12 @@ Governing index for Cockburn Sea-Level RUP Use-Case Specifications (`UC-NN_*.md`
 
 | ID | Specification | Status | Replay Corpus / Test | What Worked / What Failed | Discovered Facade & Config Needs |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`UC-01`** | [UC-01_single_host_sidecar_lifecycle.md](UC-01_single_host_sidecar_lifecycle.md) | `draft` | Pending | Not yet prototyped | `start()`, `stop()`, health-poll timeout, port config |
-| **`UC-02`** | `UC-02_remote_telemetry_attach.md` | `planned` | Pending | Not yet prototyped | `--telemetry-url` / `ED_TELEMETRY_URL` |
-| **`UC-03`** | `UC-03_ui_state_and_event_subscription.md` | `planned` | Pending | Not yet prototyped | `get_state()`, `subscribe(...)` |
-| **`UC-04`** | `UC-04_connector_routing_and_controls.md` | `planned` | Pending | Not yet prototyped | Dry-run toggle, connector status |
-| **`UC-05`** | `UC-05_offline_replay_driver.md` | `planned` | `.local/captures/session_20261228_024040.jsonl` | Not yet prototyped | `ReplayAdapter` injection in tests |
+| **`UC-01`** | [UC-01_single_host_sidecar_lifecycle.md](UC-01_single_host_sidecar_lifecycle.md) | `draft` | Pending | Not yet prototyped | `start()`, `stop()`, `sidecar_host`/`port`, `api_key`, `journal_dir`, `startup_timeout_s` |
+| **`UC-02`** | [UC-02_remote_telemetry_attach.md](UC-02_remote_telemetry_attach.md) | `draft` | Pending | Not yet prototyped | `telemetry_url`, `api_key` auth header, reconnect policy |
+| **`UC-03`** | [UC-03_telemetry_status_and_control.md](UC-03_telemetry_status_and_control.md) | `draft` | Pending | Not yet prototyped | Normalized status DTO, `start`/`stop` watcher control |
+| **`UC-04`** | `UC-04_ui_state_and_event_subscription.md` | `planned` | Pending | Not yet prototyped | `get_state()`, `subscribe(...)` |
+| **`UC-05`** | `UC-05_connector_routing_and_controls.md` | `planned` | Pending | Not yet prototyped | Dry-run toggle, connector status |
+| **`UC-06`** | `UC-06_offline_replay_driver.md` | `planned` | `.local/captures/session_20261228_024040.jsonl` | Not yet prototyped | `ReplayAdapter` injection in tests |
 
 ## 2. Authoring Rules (`up_inception_discipline.md`)
 

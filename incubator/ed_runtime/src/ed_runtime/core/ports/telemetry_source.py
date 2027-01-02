@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -25,6 +26,8 @@ class RuntimeConfig:
     telemetry_url: str | None = None
     sidecar_host: str = "127.0.0.1"
     sidecar_port: int = 8080
+    api_key: str | None = None
+    journal_dir: Path | None = None
     startup_timeout_s: float = 10.0
 
 
