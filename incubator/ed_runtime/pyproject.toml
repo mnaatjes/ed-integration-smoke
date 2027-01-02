@@ -1,0 +1,22 @@
+[project]
+name = "ed-runtime"
+version = "0.1.0"
+description = "Headless runtime composition root and managed sidecar supervisor for the ed-* fleet"
+requires-python = ">=3.13"
+dependencies = [
+    "ed-client-core>=0.2.2",
+    "ed-connector>=0.3.1",
+    "ed-event-client>=0.3.2",
+    "ed-models>=0.4.0",
+    "ed-state-client>=0.7.3",
+    "ed-telemetry>=1.4.1",
+    "ed-translator>=0.5.3",
+    "ed-transport>=0.3.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ed_runtime"]
