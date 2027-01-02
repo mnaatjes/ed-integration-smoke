@@ -49,10 +49,12 @@ CLI_THEME = Theme(
 )
 
 ROOT_EPILOG = (
+    "\b\n"
     "Examples:\n"
     "  ed-runtime run\n"
     "  ed-runtime run --telemetry-url http://michael-desktop:8080\n"
     "  ed-runtime status --telemetry-url http://michael-desktop:8080 --json\n\n"
+    "\b\n"
     "Docs & Support:\n"
     f"  Docs: {DOCS_PATH}\n"
     f"  Issues: {ISSUES_URL}"
@@ -580,7 +582,30 @@ def state_command(
         journal_dir=None,
         timeout=2.0,
     )
-    payload = _serialize_game_state(runtime_ctx.orchestrator.get_state())
+    async def _hydrate() -> dict[str, Any]:
+        from ed_models import parse_journal_event
+
+        from ed_runtime.adapters.driven.telemetry_http import TelemetryHttpClient
+
+        http = getattr(runtime_ctx.telemetry_source, "_http", None)
+        owns_http = False
+        if not isinstance(http, TelemetryHttpClient):
+            http = TelemetryHttpClient(target_url, api_key=api_key, timeout_s=2.0)
+            owns_http = True
+        try:
+            for raw_ev in await http.fetch_recent_events(limit=200):
+                try:
+                    model = parse_journal_event(raw_ev)
+                except Exception:
+                    continue
+                runtime_ctx.orchestrator.ingest_event(model)
+            return _serialize_game_state(runtime_ctx.orchestrator.get_state())
+        finally:
+            if owns_http:
+                await http.aclose()
+            await runtime_ctx.orchestrator.stop()
+
+    payload = asyncio.run(_hydrate())
     if settings.mode is OutputMode.JSON:
         sys.stdout.write(json.dumps(payload) + "\n")
     elif settings.mode is OutputMode.PLAIN:

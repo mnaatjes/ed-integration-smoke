@@ -178,3 +178,39 @@ class TelemetryHttpClient:
             result=result,
             endpoint_url=self._base_url,
         )
+
+    async def fetch_recent_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
+        """Fetch recent journal event dicts from /api/v1/journal/events or /api/v1/state."""
+        import json as _json
+
+        events: list[dict[str, Any]] = []
+        ok, data, _ = await self._get_optional_json(f"/api/v1/journal/events?limit={limit}")
+        records = data.get("events", data.get("records", [])) if ok else []
+        if isinstance(records, list):
+            for rec in records:
+                if isinstance(rec, dict):
+                    raw = rec.get("payload_json")
+                    if isinstance(raw, str):
+                        try:
+                            parsed = _json.loads(raw)
+                            if isinstance(parsed, dict):
+                                events.append(parsed)
+                        except _json.JSONDecodeError:
+                            continue
+                    elif "event" in rec:
+                        events.append(rec)
+
+        if events:
+            return events
+
+        ok_state, state_data, _ = await self._get_optional_json("/api/v1/state")
+        if ok_state:
+            latest = state_data.get("latest_journal_event")
+            if isinstance(latest, dict) and isinstance(latest.get("payload_json"), str):
+                try:
+                    parsed = _json.loads(latest["payload_json"])
+                    if isinstance(parsed, dict):
+                        events.append(parsed)
+                except _json.JSONDecodeError:
+                    pass
+        return events
