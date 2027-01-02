@@ -25,8 +25,11 @@ def _patch_runtime_context(
         api_key: str | None,
         journal_dir: Any,
         timeout: float,
+        dry_run: bool = True,
+        connectors: list[str] | None = None,
+        enable_event_stream: bool = False,
     ) -> RuntimeContext:
-        del journal_dir
+        del journal_dir, dry_run, connectors, enable_event_stream
         target = telemetry_url or f"http://{host}:{port}"
         cfg = RuntimeConfig(
             telemetry_url=target,

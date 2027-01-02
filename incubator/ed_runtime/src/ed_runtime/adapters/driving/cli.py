@@ -24,7 +24,9 @@ from rich.theme import Theme
 from ed_runtime import __version__
 from ed_runtime.bootstrap import RuntimeContext, build_runtime_context
 from ed_runtime.core.ports import (
+    ConnectorRoutingConfig,
     RuntimeConfig,
+    RuntimeEventDelta,
     SidecarStartupError,
     TelemetryAuthError,
     TelemetryControlError,
@@ -128,6 +130,19 @@ def _get_settings(ctx: typer.Context) -> CliSettings:
     return CliSettings(mode=OutputMode.RICH, verbose=False, no_color=False)
 
 
+def _parse_connector_targets(connectors: list[str] | None) -> tuple[tuple[str, str], ...]:
+    if not connectors:
+        return (("eddn", "journal"),)
+    parsed: list[tuple[str, str]] = []
+    for item in connectors:
+        if ":" in item:
+            provider, endpoint = item.split(":", 1)
+            parsed.append((provider.strip(), endpoint.strip()))
+        else:
+            parsed.append((item.strip(), "journal"))
+    return tuple(parsed)
+
+
 def _build_context_from_flags(
     *,
     telemetry_url: str | None,
@@ -136,7 +151,14 @@ def _build_context_from_flags(
     api_key: str | None,
     journal_dir: Path | None,
     timeout: float,
+    dry_run: bool = True,
+    connectors: list[str] | None = None,
+    enable_event_stream: bool = False,
 ) -> RuntimeContext:
+    routing = ConnectorRoutingConfig(
+        enabled_targets=_parse_connector_targets(connectors),
+        dry_run=dry_run,
+    )
     cfg = RuntimeConfig(
         telemetry_url=telemetry_url,
         sidecar_host=host,
@@ -144,14 +166,20 @@ def _build_context_from_flags(
         api_key=api_key,
         journal_dir=journal_dir,
         startup_timeout_s=timeout,
+        routing=routing,
     )
-    return build_runtime_context(cfg)
+    return build_runtime_context(cfg, enable_event_stream=enable_event_stream)
 
 
-def _remediation_for(exc: BaseException) -> str:
+def _remediation_for(exc: BaseException, *, is_remote: bool = False) -> str:
     if isinstance(exc, TelemetryAuthError):
         return "Verify --api-key or ED_API_KEY matches the target ed-telemetry server."
     if isinstance(exc, SidecarStartupError):
+        if is_remote:
+            return (
+                "Verify ed-telemetry is running on the remote host (--host 0.0.0.0), "
+                "the port is open, and --telemetry-url is reachable."
+            )
         return "Verify ed-telemetry is installed, the port is free, and journals are readable."
     if isinstance(exc, TelemetryControlError):
         return "Verify ed-telemetry is reachable and accepts /api/v1/system/control."
@@ -377,6 +405,18 @@ def run_command(
         float,
         typer.Option("--timeout", help="Telemetry health readiness timeout in seconds."),
     ] = 10.0,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run/--no-dry-run", help="Record connector payloads without HTTP send."),
+    ] = True,
+    connectors: Annotated[
+        list[str] | None,
+        typer.Option("--connector", help="Connector target (provider or provider:endpoint)."),
+    ] = None,
+    stream: Annotated[
+        bool,
+        typer.Option("--stream/--no-stream", help="Enable live SSE event ingestion pipeline."),
+    ] = False,
 ) -> None:
     """Start ed-runtime with a local sidecar (UC-01) or remote telemetry host (UC-02)."""
     settings = _get_settings(ctx)
@@ -388,6 +428,9 @@ def run_command(
         api_key=api_key,
         journal_dir=journal_dir,
         timeout=timeout,
+        dry_run=dry_run,
+        connectors=connectors,
+        enable_event_stream=stream,
     )
     asyncio.run(_run_until_stopped(runtime_ctx, settings, out))
 
@@ -495,10 +538,185 @@ def watch_command(
         out.print("Next: Run 'ed-runtime status' to confirm watcher state.")
 
 
+def _serialize_game_state(state: Any) -> dict[str, Any]:
+    loc = getattr(state, "location", None)
+    ship = getattr(state, "ship", None)
+    proc = getattr(state, "process", None)
+    seq = getattr(state, "sequence", None)
+    return {
+        "system": getattr(loc, "star_system", None),
+        "station": getattr(loc, "station_name", None),
+        "docked": getattr(loc, "docked", None),
+        "ship_type": getattr(ship, "ship_type", None),
+        "ship_name": getattr(ship, "ship_name", None),
+        "game_running": getattr(proc, "is_running", None),
+        "sequence": getattr(seq, "last_seq", None),
+    }
+
+
+@app.command("state")
+def state_command(
+    ctx: typer.Context,
+    telemetry_url: Annotated[
+        str | None,
+        typer.Option("--telemetry-url", envvar="ED_TELEMETRY_URL", help="Remote ed-telemetry URL."),
+    ] = None,
+    host: Annotated[str, typer.Option("--host", help="Local sidecar host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", help="Local sidecar port.")] = 8080,
+    api_key: Annotated[
+        str | None,
+        typer.Option("--api-key", envvar="ED_API_KEY", help="Pre-shared ed-telemetry API key."),
+    ] = None,
+) -> None:
+    """Display current reduced Commander GameState (UC-04)."""
+    settings = _get_settings(ctx)
+    out = _create_console(stderr=False, no_color=settings.no_color, mode=settings.mode)
+    target_url = telemetry_url or f"http://{host}:{port}"
+    runtime_ctx = _build_context_from_flags(
+        telemetry_url=target_url,
+        host=host,
+        port=port,
+        api_key=api_key,
+        journal_dir=None,
+        timeout=2.0,
+    )
+    payload = _serialize_game_state(runtime_ctx.orchestrator.get_state())
+    if settings.mode is OutputMode.JSON:
+        sys.stdout.write(json.dumps(payload) + "\n")
+    elif settings.mode is OutputMode.PLAIN:
+        sys.stdout.write("\n".join(f"{k}={v}" for k, v in payload.items()) + "\n")
+    elif settings.mode is OutputMode.RICH:
+        out.rule("[info]ed-runtime commander state[/info]", style="info", characters="-")
+        out.print(_kv_table([(k, str(v)) for k, v in payload.items()]))
+
+
+@app.command("events")
+def events_command(
+    ctx: typer.Context,
+    telemetry_url: Annotated[
+        str | None,
+        typer.Option("--telemetry-url", envvar="ED_TELEMETRY_URL", help="Remote ed-telemetry URL."),
+    ] = None,
+    host: Annotated[str, typer.Option("--host", help="Local sidecar host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", help="Local sidecar port.")] = 8080,
+    api_key: Annotated[
+        str | None,
+        typer.Option("--api-key", envvar="ED_API_KEY", help="Pre-shared ed-telemetry API key."),
+    ] = None,
+    limit: Annotated[
+        int,
+        typer.Option("--limit", help="Stop after N events (0 = stream until Ctrl+C)."),
+    ] = 0,
+) -> None:
+    """Stream live telemetry events in logfmt or JSONL format (UC-04)."""
+    settings = _get_settings(ctx)
+    out = _create_console(stderr=False, no_color=settings.no_color, mode=settings.mode)
+    target_url = telemetry_url or f"http://{host}:{port}"
+    runtime_ctx = _build_context_from_flags(
+        telemetry_url=target_url,
+        host=host,
+        port=port,
+        api_key=api_key,
+        journal_dir=None,
+        timeout=2.0,
+        enable_event_stream=True,
+    )
+
+    async def _stream() -> None:
+        done = asyncio.Event()
+        seen = 0
+
+        def _on_delta(delta: RuntimeEventDelta) -> None:
+            nonlocal seen
+            seen += 1
+            if settings.mode is OutputMode.JSON:
+                sys.stdout.write(
+                    json.dumps({"event": delta.event_name, "timestamp": delta.timestamp}) + "\n"
+                )
+                sys.stdout.flush()
+            elif settings.mode is OutputMode.PLAIN:
+                sys.stdout.write(f"event={delta.event_name} timestamp={delta.timestamp}\n")
+                sys.stdout.flush()
+            elif settings.mode is OutputMode.RICH:
+                hhmmss = datetime.now(UTC).strftime("%H:%M:%S")
+                out.print(f"{hhmmss} [info][EVENT][/info] {delta.event_name} ts={delta.timestamp}")
+            if limit > 0 and seen >= limit:
+                done.set()
+
+        unsub = runtime_ctx.orchestrator.subscribe(_on_delta)
+        try:
+            await runtime_ctx.orchestrator.start()
+            if limit == 0:
+                loop = asyncio.get_running_loop()
+                for sig in (signal.SIGINT, signal.SIGTERM):
+                    try:
+                        loop.add_signal_handler(sig, done.set)
+                    except NotImplementedError:
+                        pass
+            await done.wait()
+        finally:
+            unsub()
+            await runtime_ctx.orchestrator.stop()
+
+    asyncio.run(_stream())
+
+
+@app.command("connectors")
+def connectors_command(
+    ctx: typer.Context,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run/--no-dry-run", help="Show configured dry-run mode."),
+    ] = True,
+    connectors: Annotated[
+        list[str] | None,
+        typer.Option("--connector", help="Connector target (provider or provider:endpoint)."),
+    ] = None,
+) -> None:
+    """Inspect configured outbound connector targets and delivery counts (UC-05)."""
+    settings = _get_settings(ctx)
+    out = _create_console(stderr=False, no_color=settings.no_color, mode=settings.mode)
+    runtime_ctx = _build_context_from_flags(
+        telemetry_url="http://127.0.0.1:8080",
+        host="127.0.0.1",
+        port=8080,
+        api_key=None,
+        journal_dir=None,
+        timeout=2.0,
+        dry_run=dry_run,
+        connectors=connectors,
+    )
+    statuses = runtime_ctx.orchestrator.get_connector_statuses()
+    if settings.mode is OutputMode.JSON:
+        sys.stdout.write(
+            json.dumps({"dry_run": dry_run, "targets": [asdict(s) for s in statuses]}) + "\n"
+        )
+        return
+    if settings.mode is OutputMode.PLAIN:
+        for s in statuses:
+            sys.stdout.write(
+                f"provider={s.provider} endpoint={s.endpoint} "
+                f"enabled={str(s.enabled).lower()} dry_run={str(dry_run).lower()}\n"
+            )
+        return
+    if settings.mode is OutputMode.RICH:
+        out.rule("[info]ed-runtime connectors[/info]", style="info", characters="-")
+        rows = [
+            (
+                f"{s.provider}:{s.endpoint}",
+                f"enabled={s.enabled} dry_run={dry_run} sent={s.delivered_count}",
+            )
+            for s in statuses
+        ]
+        out.print(_kv_table(rows))
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint with RFC 0031 CLI-09/CLI-10 error boundary."""
-    verbose = "-v" in (argv or sys.argv[1:]) or "--verbose" in (argv or sys.argv[1:])
-    no_color = "--no-color" in (argv or sys.argv[1:])
+    args_list = argv if argv is not None else sys.argv[1:]
+    verbose = "-v" in args_list or "--verbose" in args_list
+    no_color = "--no-color" in args_list
+    is_remote = "--telemetry-url" in args_list or bool(os.environ.get("ED_TELEMETRY_URL"))
     err_console = _create_console(stderr=True, no_color=no_color, mode=OutputMode.RICH)
     try:
         result = app(args=argv, standalone_mode=False)
@@ -514,7 +732,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(getattr(exc, "exit_code", 2))
     except (TelemetryRuntimeError, OSError) as exc:
         err_console.print(f"[err][ERR][/err] {exc}")
-        err_console.print(f"Remediation: {_remediation_for(exc)}")
+        err_console.print(f"Remediation: {_remediation_for(exc, is_remote=is_remote)}")
         if verbose:
             err_console.print(traceback.format_exc())
         return 1

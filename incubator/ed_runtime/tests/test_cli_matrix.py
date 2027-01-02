@@ -42,8 +42,11 @@ def _patch_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
         api_key: str | None,
         journal_dir: Any,
         timeout: float,
+        dry_run: bool = True,
+        connectors: list[str] | None = None,
+        enable_event_stream: bool = False,
     ) -> RuntimeContext:
-        del journal_dir
+        del journal_dir, dry_run, connectors, enable_event_stream
         target = telemetry_url or f"http://{host}:{port}"
         cfg = RuntimeConfig(
             telemetry_url=target,
@@ -75,6 +78,8 @@ def _patch_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
         ["status", "--telemetry-url", "http://michael-desktop:8080"],
         ["watch", "start", "--telemetry-url", "http://michael-desktop:8080"],
         ["watch", "stop", "--telemetry-url", "http://michael-desktop:8080"],
+        ["state", "--telemetry-url", "http://michael-desktop:8080"],
+        ["connectors"],
     ],
 )
 def test_cli_matrix_all_modes_and_commands(
