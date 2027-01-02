@@ -120,9 +120,15 @@ class TelemetryHttpClient:
         _, game_data, _ = await self._get_optional_json("/api/v1/system/game-process")
 
         health_status = str(health_data.get("status", "ok"))
-        watcher_active_raw = watcher_data.get("active", watcher_data.get("running"))
+        watcher_active_raw = watcher_data.get(
+            "is_active",
+            watcher_data.get("active", watcher_data.get("running")),
+        )
         watcher_active = bool(watcher_active_raw) if watcher_active_raw is not None else None
-        journal_dir_raw = watcher_data.get("journal_dir", watcher_data.get("watch_dir"))
+        journal_dir_raw = watcher_data.get(
+            "monitored_directory",
+            watcher_data.get("journal_dir", watcher_data.get("watch_dir")),
+        )
         journal_dir = str(journal_dir_raw) if journal_dir_raw is not None else None
         game_running_raw = game_data.get("running", game_data.get("is_running"))
         game_running = bool(game_running_raw) if game_running_raw is not None else None

@@ -23,7 +23,7 @@ async def test_uc03_status_and_control_start_stop() -> None:
         if path == "/api/v1/system/watcher":
             return httpx.Response(
                 200,
-                json={"data": {"active": True, "journal_dir": "/tmp/journals"}},
+                json={"data": {"is_active": True, "monitored_directory": "/tmp/journals"}},
             )
         if path == "/api/v1/system/game-process":
             return httpx.Response(200, json={"data": {"running": True}})
