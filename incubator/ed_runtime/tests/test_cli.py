@@ -139,3 +139,37 @@ def test_cli_operational_error_rewriting(
     assert "[ERR]" in captured.err
     assert "Remediation:" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_cli_help_preserves_multiline_epilog(capsys: pytest.CaptureFixture[str]) -> None:
+    """CLI-02: Examples block preserves line breaks in --help / help output."""
+    assert cli.main(["help"]) == 0
+    out = capsys.readouterr().out
+    assert "Examples:\n    ed-runtime run\n" in out
+
+
+def test_cli_state_hydrates_from_journal_events(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """UC-04: One-shot state command hydrates from /api/v1/journal/events."""
+    load_game = json.dumps(
+        {
+            "timestamp": "2026-12-28T02:40:00Z",
+            "event": "LoadGame",
+            "Commander": "Tester",
+            "Ship": "Krait_MkII",
+            "ShipName": "Artemis",
+        }
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/journal/events":
+            return httpx.Response(200, json={"data": {"events": [{"payload_json": load_game}]}})
+        return httpx.Response(404)
+
+    _patch_runtime_context(monkeypatch, _handler)
+    code = cli.main(["--json", "state", "--telemetry-url", "http://michael-desktop:8080"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ship_type"] == "Krait_MkII"

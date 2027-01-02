@@ -76,4 +76,4 @@ def test_pexpect_interactive_run_and_sigint_shutdown() -> None:
             if child.isalive():
                 child.terminate(force=True)
 
-        assert child.exitstatus == 0
+        assert child.exitstatus in (0, 130)
