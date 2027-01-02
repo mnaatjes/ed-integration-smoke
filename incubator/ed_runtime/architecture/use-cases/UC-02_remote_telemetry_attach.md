@@ -17,8 +17,10 @@ Attach `ed-runtime` to an already-running remote (or externally managed) `ed-tel
 
 ## 2. Pre-Conditions
 
-1. An `ed-telemetry` instance is reachable at a configured `telemetry_url` (`--telemetry-url` or `ED_TELEMETRY_URL`).
-2. If the remote `ed-telemetry` instance binds a non-loopback interface with authentication enabled, a matching `api_key` (`--api-key` or `ED_API_KEY`) is configured.
+1. A remote `ed-telemetry` instance is installed, running, and reachable at `telemetry_url` (`--telemetry-url` or `ED_TELEMETRY_URL`).
+2. Because `ed-telemetry` defaults to `127.0.0.1:8080`, the remote host must be configured to bind a reachable interface (`--host 0.0.0.0` or LAN IP), have its TCP port open in the host firewall, and run with either `--api-key <KEY>` (recommended) or `--allow-insecure`.
+3. If the remote `ed-telemetry` instance enforces API key authentication, a matching `api_key` (`--api-key` or `ED_API_KEY`) is configured.
+4. Runtime auth-policy toggling on a remote `ed-telemetry` server over HTTP is out of scope (`ed-telemetry` controls auth at server startup).
 
 ## 3. Basic Flow (Main Success Scenario)
 
@@ -31,8 +33,9 @@ Attach `ed-runtime` to an already-running remote (or externally managed) `ed-tel
 
 ## 4. Alternative Flows (Extensions)
 
-* **3a. Remote endpoint unreachable or connection refused:**
-  1. `ed-runtime` retries within `startup_timeout_s` or fails fast with a clear connection diagnostic naming the target `telemetry_url`.
+* **3a. Remote endpoint not running, not installed, unreachable, or timed out:**
+  1. `ed-runtime` retries `/api/v1/system/health` within `startup_timeout_s` while recording the last underlying failure (connection refused, DNS resolution error, read timeout, or HTTP status).
+  2. When `startup_timeout_s` expires, `ed-runtime` fails with a diagnostic naming `telemetry_url`, the timeout duration, and the last observed failure cause plus concrete remediation.
 * **3b. Authentication rejected (`401 Unauthorized` / `403 Forbidden`):**
   1. `ed-runtime` halts startup immediately and reports an authentication configuration error without retrying indefinitely.
 * **5a. Remote SSE stream disconnects mid-session:**

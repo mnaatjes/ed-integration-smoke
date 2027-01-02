@@ -30,10 +30,12 @@ Inspect the operational health of the active `ed-telemetry` instance (whether lo
 
 ## 4. Alternative Flows (Extensions)
 
-* **2a. `ed-telemetry` endpoint is unreachable or timed out:**
-  1. `ed-runtime` returns an offline/unhealthy status report with the last known error rather than raising an unhandled exception during status inspection.
-* **4a. Control request rejected (`401` / `400` / `503`):**
-  1. `ed-runtime` surfaces the structured error reason (authentication failure or invalid watcher transition) and leaves the runtime lifecycle state consistent.
+* **2a. `ed-telemetry` endpoint is not running, unreachable, or timed out:**
+  1. `ed-runtime` returns an offline/unhealthy status report including the underlying connection or HTTP error rather than raising an unhandled exception during status inspection.
+* **2b. Authentication rejected (`401` / `403`):**
+  1. `ed-runtime` surfaces an authentication error with `--api-key` / `ED_API_KEY` remediation.
+* **4a. Control request rejected (`401` / `400` / `503`) or unreachable:**
+  1. `ed-runtime` surfaces the structured error reason (authentication failure, invalid watcher transition, or connection error) and leaves the runtime lifecycle state consistent.
 
 ## 5. Post-Conditions
 

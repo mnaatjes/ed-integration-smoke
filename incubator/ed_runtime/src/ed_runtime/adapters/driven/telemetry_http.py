@@ -59,18 +59,25 @@ class TelemetryHttpClient:
         """Close the underlying httpx async client."""
         await self._client.aclose()
 
-    async def check_health(self) -> bool:
-        """Return True when /api/v1/system/health responds 2xx."""
+    async def _probe_health(self) -> tuple[bool, str | None]:
+        """Probe /api/v1/system/health and return (healthy, failure_reason)."""
         try:
             response = await self._client.get("/api/v1/system/health")
-        except httpx.HTTPError:
-            return False
+        except httpx.HTTPError as exc:
+            return False, f"{type(exc).__name__}: {exc}"
 
         if response.status_code in (401, 403):
             raise TelemetryAuthError(
                 f"Telemetry authentication rejected ({response.status_code}) at {self._base_url}"
             )
-        return response.is_success
+        if response.is_success:
+            return True, None
+        return False, f"HTTP {response.status_code}"
+
+    async def check_health(self) -> bool:
+        """Return True when /api/v1/system/health responds 2xx."""
+        healthy, _ = await self._probe_health()
+        return healthy
 
     async def wait_until_healthy(
         self,
@@ -80,14 +87,18 @@ class TelemetryHttpClient:
     ) -> None:
         """Poll /api/v1/system/health until ready or raise SidecarStartupError."""
         deadline = time.monotonic() + timeout_s
+        last_reason: str | None = None
         while True:
-            if await self.check_health():
+            healthy, reason = await self._probe_health()
+            if healthy:
                 return
+            last_reason = reason
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                detail = f" ({last_reason})" if last_reason else ""
                 raise SidecarStartupError(
                     f"Telemetry endpoint {self._base_url} did not become healthy "
-                    f"within {timeout_s:.1f}s"
+                    f"within {timeout_s:.1f}s{detail}"
                 )
             await asyncio.sleep(min(poll_interval_s, remaining))
 
