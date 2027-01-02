@@ -184,10 +184,14 @@ class TelemetryHttpClient:
         import json as _json
 
         events: list[dict[str, Any]] = []
-        ok, data, _ = await self._get_optional_json(f"/api/v1/journal/events?limit={limit}")
-        records = data.get("events", data.get("records", [])) if ok else []
-        if isinstance(records, list):
-            for rec in records:
+        ok, data, _ = await self._get_optional_json(
+            f"/api/v1/journal/events?limit={limit}&order=desc"
+        )
+        raw_records = (
+            data.get("data", data.get("events", data.get("records", []))) if ok else []
+        )
+        if isinstance(raw_records, list):
+            for rec in reversed(raw_records):
                 if isinstance(rec, dict):
                     raw = rec.get("payload_json")
                     if isinstance(raw, str):

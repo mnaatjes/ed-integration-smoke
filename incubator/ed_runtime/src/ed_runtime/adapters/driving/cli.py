@@ -599,7 +599,10 @@ def state_command(
                 except Exception:
                     continue
                 runtime_ctx.orchestrator.ingest_event(model)
-            return _serialize_game_state(runtime_ctx.orchestrator.get_state())
+            state_obj = runtime_ctx.orchestrator.get_state()
+            if settings.mode is OutputMode.JSON:
+                return dict(asdict(state_obj))
+            return _serialize_game_state(state_obj)
         finally:
             if owns_http:
                 await http.aclose()
@@ -607,7 +610,7 @@ def state_command(
 
     payload = asyncio.run(_hydrate())
     if settings.mode is OutputMode.JSON:
-        sys.stdout.write(json.dumps(payload) + "\n")
+        sys.stdout.write(json.dumps(payload, default=str) + "\n")
     elif settings.mode is OutputMode.PLAIN:
         sys.stdout.write("\n".join(f"{k}={v}" for k, v in payload.items()) + "\n")
     elif settings.mode is OutputMode.RICH:

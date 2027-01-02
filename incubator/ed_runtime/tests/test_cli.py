@@ -165,11 +165,13 @@ def test_cli_state_hydrates_from_journal_events(
 
     def _handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/v1/journal/events":
-            return httpx.Response(200, json={"data": {"events": [{"payload_json": load_game}]}})
+            return httpx.Response(200, json={"data": [{"payload_json": load_game}]})
         return httpx.Response(404)
 
     _patch_runtime_context(monkeypatch, _handler)
     code = cli.main(["--json", "state", "--telemetry-url", "http://michael-desktop:8080"])
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["ship_type"] == "Krait_MkII"
+    assert payload["ship"]["ship_type"] == "Krait_MkII"
+    assert "location" in payload
+    assert "exploration" in payload
