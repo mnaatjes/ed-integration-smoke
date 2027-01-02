@@ -33,4 +33,26 @@ Before graduating `incubator/ed_runtime/` to its own standalone repository (`RFC
 
 ## 3. Use-Case Traceability
 
-See [architecture/use-cases/README.md](architecture/use-cases/README.md) for the RUP Use-Case Specifications (`UC-01`–`UC-05`), `ed-harness` replay corpora, and empirical findings.
+See [architecture/use-cases/README.md](architecture/use-cases/README.md) for the RUP Use-Case Specifications (`UC-01`–`UC-06`), `ed-harness` replay corpora, and empirical findings.
+
+## 4. CLI Quickstart (Phase 1 Prototype)
+
+Run directly from `ed-integration-smoke`'s `.venv` without modifying `uv.lock`:
+
+```bash
+# Orientation & help (RFC 0031 CLI-01 / CLI-02)
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli help status
+
+# UC-01: Single-host managed local sidecar
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli run --port 8080
+
+# UC-02: Attach to remote ed-telemetry (e.g. michael-desktop)
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli run --telemetry-url http://michael-desktop:8080
+
+# UC-03: Inspect status and pause/resume watching
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli --json status --telemetry-url http://michael-desktop:8080
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli watch stop --telemetry-url http://michael-desktop:8080
+PYTHONPATH=incubator/ed_runtime/src .venv/bin/python -m ed_runtime.adapters.driving.cli watch start --telemetry-url http://michael-desktop:8080
+```
+
